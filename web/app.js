@@ -279,9 +279,31 @@ $("videos-delete").addEventListener("click",()=>{
   const video_id=$("videos-list").value;if(!video_id||!job||!window.confirm("Permanently delete this archived video? Working and saved clips remain unchanged."))return;
   action(async()=>{const r=await request("/api/library/videos/delete",{id:job.id,video_id});installVideos(r.videos);log("Archived secondary video deleted");});
 });
+let libraryAudio=[];
+function installAudio(items){
+  libraryAudio=items;const list=$("audio-list"),prior=list.value;list.replaceChildren(new Option(items.length?"Choose archived soundtrack":"No archived soundtracks",""));
+  for(const item of items)list.add(new Option(item.duration.toFixed(1)+" s · "+(item.bytes/1048576).toFixed(2)+" MiB · "+item.id.slice(0,8),item.id));
+  if(items.some(x=>x.id===prior))list.value=prior;else if(items.length)list.value=items[0].id;
+}
+$("audio-list").addEventListener("change",updateMediaControls);
+$("audio-refresh").addEventListener("click",()=>action(async()=>{const r=await request("/api/library/audio/list",{id:job.id});installAudio(r.tracks);log("Loaded "+r.tracks.length+" archived soundtracks");}));
+$("audio-archive").addEventListener("click",()=>action(async()=>{const r=await request("/api/library/audio/archive",{id:job.id});installAudio(r.tracks);log("Current soundtrack archived");}));
+$("audio-activate").addEventListener("click",()=>{
+  const audio_id=$("audio-list").value;if(!audio_id||!job||!canFeature("music")||!window.confirm("Replace working music with this archived soundtrack? The saved revision remains unchanged."))return;
+  action(async()=>{const r=await request("/api/library/audio/activate",{id:job.id,audio_id});musicData=r;musicName="Archived "+audio_id.slice(0,8);$("use-music").checked=true;clearDirector();clearClipper();await loadMonitorMusic();hideExports();drawTimeline();log("Archived soundtrack activated");});
+});
+$("audio-delete").addEventListener("click",()=>{
+  const audio_id=$("audio-list").value;if(!audio_id||!job||!window.confirm("Permanently delete this archived soundtrack? Working and saved music remain unchanged."))return;
+  action(async()=>{const r=await request("/api/library/audio/delete",{id:job.id,audio_id});installAudio(r.tracks);log("Archived soundtrack deleted");});
+});
 function updateMediaControls(){
-  if(libraryJob!==(job?.id||null)){libraryJob=job?.id||null;installLibrary([]);installVideos([]);}
+  if(libraryJob!==(job?.id||null)){libraryJob=job?.id||null;installLibrary([]);installVideos([]);installAudio([]);}
   const allowed=!!job&&!busy&&!accountRefreshing&&!accountInvalid&&!!token;
+  $("audio-refresh").disabled=!allowed;
+  $("audio-archive").disabled=!allowed||!musicData||!canFeature("music");
+  $("audio-list").disabled=!allowed||!libraryAudio.length;
+  $("audio-activate").disabled=!allowed||!$("audio-list").value||!canFeature("music");
+  $("audio-delete").disabled=!allowed||!$("audio-list").value;
   $("videos-refresh").disabled=!allowed;
   $("videos-archive").disabled=!allowed||!pipMeta;
   $("videos-list").disabled=!allowed||!libraryVideos.length;

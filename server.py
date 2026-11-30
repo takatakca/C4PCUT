@@ -13,6 +13,7 @@ import titles
 import logos
 import image_library
 import video_library
+import audio_library
 import pip_video
 import transitions
 import music
@@ -241,7 +242,7 @@ class Handler(BaseHTTPRequestHandler):
     def dispatch_post(self,path):
         # Scope restrictions to new operations, not project recovery/deletion or old downloads.
         feature={"/api/transcribe":"transcribe","/api/clipper/suggest":"clipper","/api/clipper/render":"clipper","/api/music/analyze":"music","/api/music/cuts":"music","/api/studio/import-pack":"studio_pack"}.get(path)
-        if path.startswith("/api/music/import/"):
+        if path.startswith("/api/music/import/") or path in {"/api/library/audio/archive","/api/library/audio/activate"}:
             feature="music"
         if self.policy and feature and feature not in self.policy.features:
             return self.reply({"error":"Feature unavailable in this workspace"},403)
@@ -373,6 +374,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.jobs.pop(job_id,None)
                 return self.reply({"deleted":True})
             job = self.jobs[job_id]
+            if path == "/api/library/audio/list":
+                return self.reply({"tracks":audio_library.inventory(job)})
+            if path == "/api/library/audio/archive":
+                return self.reply({"tracks":audio_library.archive(job)})
+            if path == "/api/library/audio/activate":
+                return self.reply(audio_library.activate(job,payload.get("audio_id")))
+            if path == "/api/library/audio/delete":
+                return self.reply({"tracks":audio_library.delete(job,payload.get("audio_id"))})
             if path == "/api/library/videos/list":
                 return self.reply({"videos":video_library.inventory(job)})
             if path == "/api/library/videos/archive":
