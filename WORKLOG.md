@@ -220,3 +220,7 @@
 ## Project secondary-video library
 - PR #32 CI 46133336494 succeeded and merged at f9f9f23630187d36fb393dd3cd7ae2f9f2247bdd.
 - Added bounded secondary-video archive, deduplication and validated activation, scoped API and issuer allowlist, controls, real FFmpeg tests and Chromium archive/recovery workflow. CI pending. No production or billing changes.
+
+## Project audio library
+- PR #33 CI 46357808013 succeeded and merged at 8e6591c2138c9b1bf82c7e9fbab18575adff9b95.
+- Added bounded PCM WAV archive, content deduplication, validation and atomic activation with fresh onset analysis; music capability gates, scoped API/issuer, UI and unit/Chromium tests. Exact CI pending; no billing or production deployment.

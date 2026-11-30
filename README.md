@@ -125,3 +125,5 @@ Project media management: inventory lists working music/logo/secondary video; ex
 Project image library: archive the current normalized PNG logo, deduplicate by SHA-256, retain up to 8 images and 16 MiB total, activate an archived image as the working logo, or explicitly delete an archive. Archives persist independently of project saves and are deleted with the project. Activation/deletion does not modify existing saved logo revisions. One active logo only; not yet simultaneous image tracks.
 
 Secondary video archive: retain up to four normalized silent MP4s (48 MiB total), reactivate or delete by content ID, with saved revisions independent. Only one active secondary clip is rendered at once.
+
+Audio archive: up to four normalized stereo WAV soundtracks, 160 MiB aggregate per project, deduplicated and independently archived. Archive/activation require music entitlement; listing and deletion remain available for recovery. Activation replaces the single working track; no simultaneous multitrack mixing yet.

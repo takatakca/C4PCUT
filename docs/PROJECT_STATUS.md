@@ -171,3 +171,6 @@
 
 ## Secondary-video library
 - PR #32 passed CI and merged. Project-local archive of four normalized silent secondary videos, 48 MiB total, now implemented. One active secondary video, no simultaneous multi-video timeline. New CI pending; audio archive and production integration remain outstanding.
+
+## Audio library
+- PR #33 passed CI and merged. Added project audio archive (four WAVs, 160 MiB aggregate), activation with analysis and saved revision independence. CI pending. One active soundtrack; true simultaneous multitrack editing and production integration remain outstanding.
