@@ -168,3 +168,6 @@
 
 ## Project image library
 - PR #31 passed combined CI and merged. Multiple archived PNG assets with explicit activation/deletion implemented; exact CI pending. One active image per project, no simultaneous multi-image track yet. Production integration/billing/deployment remain outstanding.
+
+## Secondary-video library
+- PR #32 passed CI and merged. Project-local archive of four normalized silent secondary videos, 48 MiB total, now implemented. One active secondary video, no simultaneous multi-video timeline. New CI pending; audio archive and production integration remain outstanding.
