@@ -216,3 +216,7 @@
 ## Project image library
 - PR #31 combined CI 46132897972 passed and merged at 650af5b8e9c7a74cbc7ce3f9a97309c2ac6f425f.
 - Added project-local normalized PNG archive, content deduplication, bounded inventory, activation and deletion, scoped API/issuer routes and editor controls. Unit tests cover saved revision isolation and storage caps; workspace and Chromium tests added. CI pending. One active logo; no production or billing change.
+
+## Project secondary-video library
+- PR #32 CI 46133336494 succeeded and merged at f9f9f23630187d36fb393dd3cd7ae2f9f2247bdd.
+- Added bounded secondary-video archive, deduplication and validated activation, scoped API and issuer allowlist, controls, real FFmpeg tests and Chromium archive/recovery workflow. CI pending. No production or billing changes.

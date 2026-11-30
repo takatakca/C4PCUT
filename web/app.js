@@ -262,9 +262,30 @@ $("library-delete").addEventListener("click",()=>{
   const image_id=$("library-images").value;if(!image_id||!job||!window.confirm("Permanently delete this archived image? Working and saved logos remain unchanged."))return;
   action(async()=>{const r=await request("/api/library/images/delete",{id:job.id,image_id});installLibrary(r.images);log("Archived image deleted");});
 });
+let libraryVideos=[];
+function installVideos(items){
+  libraryVideos=items;const list=$("videos-list"),prior=list.value;list.replaceChildren(new Option(items.length?"Choose archived video":"No archived videos",""));
+  for(const item of items)list.add(new Option((item.bytes/1048576).toFixed(2)+" MiB · "+item.id.slice(0,8),item.id));
+  if(items.some(x=>x.id===prior))list.value=prior;else if(items.length)list.value=items[0].id;
+}
+$("videos-list").addEventListener("change",updateMediaControls);
+$("videos-refresh").addEventListener("click",()=>action(async()=>{const r=await request("/api/library/videos/list",{id:job.id});installVideos(r.videos);log("Loaded "+r.videos.length+" archived videos");}));
+$("videos-archive").addEventListener("click",()=>action(async()=>{const r=await request("/api/library/videos/archive",{id:job.id});installVideos(r.videos);log("Secondary video archived");}));
+$("videos-activate").addEventListener("click",()=>{
+  const video_id=$("videos-list").value;if(!video_id||!job||!window.confirm("Replace working secondary video with this archived clip? The last saved revision remains unchanged."))return;
+  action(async()=>{const r=await request("/api/library/videos/activate",{id:job.id,video_id});await resetPip(r.pip_url,r.pip_meta,{enabled:true,position:$("pip-position").value,size:30,start:0,source_in:0,length:Math.min(1,r.pip_meta.duration)});hideExports();drawTimeline();log("Archived secondary video activated");});
+});
+$("videos-delete").addEventListener("click",()=>{
+  const video_id=$("videos-list").value;if(!video_id||!job||!window.confirm("Permanently delete this archived video? Working and saved clips remain unchanged."))return;
+  action(async()=>{const r=await request("/api/library/videos/delete",{id:job.id,video_id});installVideos(r.videos);log("Archived secondary video deleted");});
+});
 function updateMediaControls(){
-  if(libraryJob!==(job?.id||null)){libraryJob=job?.id||null;installLibrary([]);}
+  if(libraryJob!==(job?.id||null)){libraryJob=job?.id||null;installLibrary([]);installVideos([]);}
   const allowed=!!job&&!busy&&!accountRefreshing&&!accountInvalid&&!!token;
+  $("videos-refresh").disabled=!allowed;
+  $("videos-archive").disabled=!allowed||!pipMeta;
+  $("videos-list").disabled=!allowed||!libraryVideos.length;
+  for(const id of ["videos-activate","videos-delete"])$(id).disabled=!allowed||!$("videos-list").value;
   $("library-refresh").disabled=!allowed;
   $("library-archive").disabled=!allowed||!logoURL;
   $("library-images").disabled=!allowed||!libraryImages.length;

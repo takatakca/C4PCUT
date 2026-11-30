@@ -12,6 +12,7 @@ import captions
 import titles
 import logos
 import image_library
+import video_library
 import pip_video
 import transitions
 import music
@@ -372,6 +373,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.jobs.pop(job_id,None)
                 return self.reply({"deleted":True})
             job = self.jobs[job_id]
+            if path == "/api/library/videos/list":
+                return self.reply({"videos":video_library.inventory(job)})
+            if path == "/api/library/videos/archive":
+                return self.reply({"videos":video_library.archive(job)})
+            if path == "/api/library/videos/activate":
+                meta=video_library.activate(job,payload.get("video_id"))
+                return self.reply({"pip_url":"/api/pip/"+job_id,"pip_meta":meta})
+            if path == "/api/library/videos/delete":
+                return self.reply({"videos":video_library.delete(job,payload.get("video_id"))})
             if path == "/api/library/images/list":
                 return self.reply({"images":image_library.inventory(job)})
             if path == "/api/library/images/archive":
