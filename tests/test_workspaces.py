@@ -76,6 +76,8 @@ class WorkspaceTests(unittest.TestCase):
                 self.assertEqual(request("alpha","/api/library/audio/delete",{"id":a,"audio_id":"a"*64},token=registry["beta"].token)[0],403)
                 self.assertEqual(request("alpha","/api/library/audio/activate",{"id":a,"audio_id":"../music.wav"})[0],400)
                 self.assertEqual(request("alpha","/api/library/audio/list",{"id":a})[0],200)
+                self.assertEqual(request("beta","/api/audio/tracks/update",{"id":a,"tracks":[],"selected":[]})[0],400)
+                self.assertEqual(request("alpha","/api/audio/tracks/update",{"id":a,"tracks":[],"selected":[]})[0],200)
                 self.assertEqual(request("beta","/api/media/remove",{"id":a,"kind":"logo"})[0],400)
                 self.assertEqual(request("alpha","/api/media/remove",{"id":a,"kind":"logo"},token=registry["beta"].token)[0],403)
                 self.assertEqual(request("alpha","/api/media/remove",{"id":a,"kind":"../source.media"})[0],400)

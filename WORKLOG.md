@@ -232,3 +232,5 @@
 - Review found audio-track validation had landed in the promotional clip render handler instead of the main export handler. Moved validation and FFmpeg track resolution to `/api/render`; restored clipper behavior. Empty selection now allows removing all tracks, and missing archive GETs return 404 safely. CI rerun required.
 
 - Follow-up review moved track validation out of the clipper path into the main export path (targeted by handler boundary); fixed preview player identity across project switches and pause/resync on timeline seeks. CI pending.
+
+- Added Chromium end-to-end coverage for two archived soundtracks, overlapping timeline placement, independent start/gain/length, simultaneous preview, export and project reopen persistence. Added cross-workspace checks for the track-update route. CI pending.

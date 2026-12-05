@@ -182,3 +182,5 @@
 - Server review correction: multitrack validation/resolution is attached to main export (not promotional clip render); removing tracks with no selected scenes is supported; missing private audio assets return 404. New CI required.
 
 - Final review correction ensures only main exports consume multitrack audio, clipper exports retain legacy behavior, preview players are project-scoped and pause during seeks. CI pending.
+
+- Browser smoke now covers two overlapping archived audio tracks through edit, export and saved-project reopen; workspace route isolation checks added. CI pending.
