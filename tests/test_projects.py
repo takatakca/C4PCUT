@@ -57,6 +57,23 @@ class ProjectTests(unittest.TestCase):
             audio_library.delete(job,item["id"])
             self.assertEqual(projects.read(folder)["state"]["audio_tracks"],[])
 
+    def test_video_track_state_roundtrip_and_archive_reference_protection(self):
+        import video_library
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d);(folder/"source.media").write_bytes(b"source")
+            meta={"duration":4,"width":320,"height":240,"audio":False};clips=engine.segments(4,[2])
+            job={"folder":folder,"metadata":meta,"clips":clips};pip=folder/"pip.mp4"
+            engine.run(["ffmpeg","-nostdin","-y","-f","lavfi","-i","color=red:s=64x64:r=25:d=1","-an","-c:v","libx264","-pix_fmt","yuv420p",str(pip)])
+            item=video_library.archive(job)[0]
+            tracks=[{"id":item["id"],"start":.5,"source_in":0,"duration":1,"position":"top_left","size":30,"hidden":False}]
+            state=projects.save(job,{"name":"Video overlays","selected":[0,1],"video_tracks":tracks})
+            self.assertEqual(state["video_tracks"],tracks);self.assertEqual(projects.read(folder)["state"]["video_tracks"],tracks)
+            with self.assertRaises(ValueError):video_library.delete(job,item["id"])
+            with self.assertRaises(ValueError):projects.save(job,{"name":"Bad","selected":[0],"video_tracks":[{**tracks[0],"start":1.5}]})
+            self.assertEqual(projects.read(folder)["state"]["video_tracks"],tracks)
+            job["video_tracks"]=[];projects.save(job,{"name":"Video overlays","selected":[0,1],"video_tracks":[]})
+            video_library.delete(job,item["id"]);self.assertEqual(projects.read(folder)["state"]["video_tracks"],[])
+
     def test_empty_selection_and_invalid_state(self):
         meta={"duration":4}
         clips=engine.segments(4,[2])

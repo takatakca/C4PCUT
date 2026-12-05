@@ -55,6 +55,21 @@ class EngineTests(unittest.TestCase):
             self.assertGreater(correlation(880,.7,.9),100);self.assertGreater(correlation(880,1.2,1.4),100)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_simultaneous_video_overlay_timing_and_position(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);src=root/"base.mp4";overlay=root/"overlay.mp4";out=root/"composite.mp4"
+            engine.run(["ffmpeg","-nostdin","-y","-f","lavfi","-i","color=blue:s=320x240:r=25:d=2","-c:v","libx264","-pix_fmt","yuv420p",str(src)])
+            engine.run(["ffmpeg","-nostdin","-y","-f","lavfi","-i","color=red:s=64x64:r=25:d=1","-an","-c:v","libx264","-pix_fmt","yuv420p",str(overlay)])
+            tracks=[{"path":overlay,"start":.5,"source_in":0,"duration":1,"position":"top_left","size":30,"hidden":False}]
+            engine.render(src,out,engine.segments(2,[]),False,video_tracks=tracks)
+            self.assertTrue(engine.probe(out)["video"])
+            def pixel(time,x,y):
+                raw=subprocess.run(["ffmpeg","-v","error","-ss",str(time),"-i",str(out),"-frames:v","1","-vf",f"crop=1:1:{x}:{y},format=rgb24","-f","rawvideo","-"],check=True,capture_output=True).stdout
+                return tuple(raw[:3])
+            before=pixel(.25,30,30);during=pixel(.75,30,30);center=pixel(.75,160,120);after=pixel(1.7,30,30)
+            self.assertGreater(before[2],before[0]);self.assertGreater(during[0],during[2]);self.assertGreater(center[2],center[0]);self.assertGreater(after[2],after[0])
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_visuals_with_real_audio(self):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d)/"input.mp4"

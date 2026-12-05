@@ -238,3 +238,7 @@
 ## Simultaneous video overlay tracks
 - PR #35 CI 47579505164 passed both test and Chromium browser jobs; merged at 4eafd34f493411eba647977e08d1fd380acc8715. Multitrack audio V1 is now in main.
 - Added validated backend/project state for up to four independent silent video overlays, with output start/source in/duration/position/size/hidden controls, archive reference protection and FFmpeg overlay composition. UI timeline and preview implementation in progress; exact CI pending.
+
+## Simultaneous video overlay tracks
+- PR #35 multitrack audio CI 47579505164 passed both test and Chromium jobs; merged at 4eafd34f493411eba647977e08d1fd380acc8715.
+- Video overlay backend, output-time FFmpeg compositor, project persistence, archive deletion guard, workspace-scoped update/stream routes and editor preview controls added. Added pixel-level FFmpeg composition, project round-trip and workspace tests. CI pending.

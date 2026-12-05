@@ -129,3 +129,5 @@ Secondary video archive: retain up to four normalized silent MP4s (48 MiB total)
 Audio archive: up to four normalized stereo WAV soundtracks, 160 MiB aggregate per project, deduplicated and independently archived. Archive/activation require music entitlement; listing and deletion remain available for recovery. Activation replaces the single working track; no simultaneous multitrack mixing yet.
 
 Multitrack audio V1 backend: up to four archived WAV tracks can be mixed at independent output-timeline start times with source in-points, durations, gain and mute. Overlapping tracks are mixed during FFmpeg export, including projects whose source video has no audio. Project references are persisted and prevent deleting in-use library assets.
+
+Video overlay tracks V1: up to four archived silent MP4s can be placed simultaneously on the output timeline with independent start, source in-point, duration, corner, size and visibility. Overlays are composited during FFmpeg export and previewed in the program monitor. Project references prevent deleting assets still used by current or saved timelines.
