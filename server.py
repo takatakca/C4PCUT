@@ -527,11 +527,9 @@ class Handler(BaseHTTPRequestHandler):
                 source_gain = music.validate_gain(payload.get("source_gain", 1))
                 preset,framing,quality=payload.get("preset","original"),payload.get("framing","fit"),payload.get("quality","standard")
                 duration=sum(c["end"]-c["start"] for c in selected)
-                track_state=audio_tracks.validate(job,payload.get("audio_tracks",job.get("audio_tracks",[])),duration)
-                render_tracks=audio_tracks.resolve(job,track_state)
                 engine.validate_render_budget(preset,framing,duration,quality)
                 if self.policy:
-                    self.policy.render(preset,framing,quality,duration,job["metadata"],caption_mode,use_music or bool(render_tracks))
+                    self.policy.render(preset,framing,quality,duration,job["metadata"],caption_mode,use_music)
                 ledger=self.ledger
                 usage_id=ledger.reserve(job_id,"clipper",duration,self.request_limit) if ledger else None
                 outcome="failed"
@@ -573,9 +571,11 @@ class Handler(BaseHTTPRequestHandler):
                 source_gain = music.validate_gain(payload.get("source_gain", 1))
                 preset,framing,quality=payload.get("preset","original"),payload.get("framing","fit"),payload.get("quality","standard")
                 duration=sum(c["end"]-c["start"] for c in selected)
+                track_state=audio_tracks.validate(job,payload.get("audio_tracks",job.get("audio_tracks",[])),duration)
+                render_tracks=audio_tracks.resolve(job,track_state)
                 engine.validate_render_budget(preset,framing,duration,quality)
                 if self.policy:
-                    self.policy.render(preset,framing,quality,duration,job["metadata"],caption_mode,use_music)
+                    self.policy.render(preset,framing,quality,duration,job["metadata"],caption_mode,use_music or bool(render_tracks))
                 folder=job["folder"]
                 audio=job["metadata"]["audio"]
                 title_items=titles.for_output(title_items,duration)

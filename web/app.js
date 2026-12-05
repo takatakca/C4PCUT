@@ -170,7 +170,7 @@ function queueSequenceFrame(){if(sequence&&!sequenceFrame)sequenceFrame=requestA
 function seekSequence(time){
   const video=$("video");
   if(Math.abs(video.currentTime-time)<.001&&!video.seeking){sequenceSeek=null;return;}
-  pauseMonitor();$("pip-overlay").pause();sequenceSeek=time;video.currentTime=time;
+  pauseMonitor();pauseAudioTrackPlayers();$("pip-overlay").pause();sequenceSeek=time;video.currentTime=time;
 }
 async function playSequenceFrom(time){
   const video=$("video"),plan=sequencePlan();
@@ -328,18 +328,18 @@ $("audio-track-remove").addEventListener("click",()=>action(async()=>{
   const id=$("audio-track-current").value;await saveAudioTracks(audioTracks.filter(x=>x.id!==id));log("Audio track removed from timeline");
 }));
 function refreshAudioTrackPlayers(){
-  const wanted=new Set(audioTracks.map(x=>x.id));
-  for(const [id,player] of audioTrackPlayers){if(!wanted.has(id)){player.pause();player.removeAttribute("src");player.load();audioTrackPlayers.delete(id);}}
+  const wanted=new Set(audioTracks.map(x=>job?.id+":"+x.id));
+  for(const [key,player] of audioTrackPlayers){if(!wanted.has(key)){player.pause();player.removeAttribute("src");player.load();audioTrackPlayers.delete(key);}}
   if(!job)return;
-  for(const id of wanted)if(!audioTrackPlayers.has(id)){
-    const player=new Audio("/api/audio-track/"+job.id+"/"+id+".wav");player.preload="auto";player.addEventListener("loadedmetadata",()=>{if(sequence)syncAudioTrackPlayers(currentSequenceOutput(),true);});audioTrackPlayers.set(id,player);
-  }
+  for(const item of audioTracks){const key=job.id+":"+item.id;if(!audioTrackPlayers.has(key)){
+    const player=new Audio("/api/audio-track/"+job.id+"/"+item.id+".wav");player.preload="auto";player.addEventListener("loadedmetadata",()=>{if(sequence)syncAudioTrackPlayers(currentSequenceOutput(),true);});audioTrackPlayers.set(key,player);
+  }}
 }
 function currentSequenceOutput(){if(!sequence)return 0;const range=sequence.plan.ranges[sequence.index];return SequencePreview.position(range,$("video").currentTime);}
 function pauseAudioTrackPlayers(){for(const player of audioTrackPlayers.values())player.pause();}
 function syncAudioTrackPlayers(outputTime,force=false){
   if(!sequence||!canFeature("music")||$("video").paused||$("video").seeking||sequenceSeek!==null){pauseAudioTrackPlayers();return;}
-  for(const item of audioTracks){const player=audioTrackPlayers.get(item.id);if(!player)continue;const offset=outputTime-item.start;
+  for(const item of audioTracks){const player=audioTrackPlayers.get(job.id+":"+item.id);if(!player)continue;const offset=outputTime-item.start;
     if(item.muted||offset<0||offset>=item.duration||player.readyState<1){player.pause();continue;}
     const target=item.source_in+offset;player.volume=item.gain;player.muted=$("video").muted;player.playbackRate=$("video").playbackRate;
     if(force||Math.abs(player.currentTime-target)>.18)player.currentTime=target;
