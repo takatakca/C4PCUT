@@ -226,7 +226,7 @@ def validate_render_budget(preset, framing, duration, quality):
     if dims and max(dims)>=2560 and duration>120:
         raise ValueError("QHD export limited to 120 seconds")
 
-def render(source, output, clips, audio, subtitle_path=None, music_path=None, music_gain=.35, source_gain=1, burn_ass=None, preset="original", framing="fit", quality="standard", cancel=None, progress=None, title_ass=None, logo_path=None, logo_position="top_right", logo_size=20, logo_opacity=1, logo_start=0, logo_end=None, pip_path=None, pip_settings=None, transition=None):
+def render(source, output, clips, audio, subtitle_path=None, music_path=None, music_gain=.35, source_gain=1, burn_ass=None, preset="original", framing="fit", quality="standard", cancel=None, progress=None, title_ass=None, logo_path=None, logo_position="top_right", logo_size=20, logo_opacity=1, logo_start=0, logo_end=None, pip_path=None, pip_settings=None, transition=None, audio_tracks=None):
     total=sum(c["end"]-c["start"] for c in clips)
     validate_render_budget(preset,framing,total,quality)
     progress=progress or (lambda value: None)
@@ -238,7 +238,18 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
     if burn_ass is not None and subtitle_path is not None:
         raise ValueError("Choose either embedded or burned-in captions")
     music_index = 2 if subtitle_path is not None else 1
-    has_audio = audio or music_path is not None
+    segment_audio = audio or music_path is not None
+    validated_tracks=[]
+    for item in audio_tracks or []:
+        if not isinstance(item,dict) or set(item)!={"path","start","source_in","duration","gain","muted"}:
+            raise ValueError("Invalid output audio track")
+        path=Path(item["path"])
+        start,source_in,duration,gain=(item[k] for k in ("start","source_in","duration","gain"))
+        if path.is_symlink() or not path.is_file() or any(type(v) not in (int,float) or not math.isfinite(v) for v in (start,source_in,duration,gain)) or start<0 or source_in<0 or duration<.1 or gain<0 or gain>1 or start+duration>total+.001 or type(item["muted"]) is not bool:
+            raise ValueError("Invalid output audio track")
+        if not item["muted"]:validated_tracks.append({**item,"path":path})
+    if len(validated_tracks)>4:raise ValueError("Maximum four output audio tracks")
+    has_audio = segment_audio or bool(validated_tracks)
     # A zoom operation needs a fixed output geometry and frame rate. Normalize
     # every scene in that sequence to keep concat inputs compatible.
     dimensions = validate_format(preset,framing)
@@ -279,7 +290,20 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
         pip=pip_video.validate(pip_settings,probe(pip_path))
         if not pip["enabled"]:raise ValueError("Picture-in-picture must be enabled")
     video_label = "[joined]" if has_layers or logo_path is not None or pip_path is not None else "[v]"
-    filters.append("".join(inputs) + f"concat=n={len(clips)}:v=1:a={int(has_audio)}" + video_label + ("[a]" if has_audio else ""))
+    concat_audio_label="[basea]" if validated_tracks and segment_audio else "[a]"
+    filters.append("".join(inputs) + f"concat=n={len(clips)}:v=1:a={int(segment_audio)}" + video_label + (concat_audio_label if segment_audio else ""))
+    if validated_tracks:
+        if not segment_audio:
+            filters.append(f"anullsrc=channel_layout=stereo:sample_rate=48000,atrim=duration={total:.6f},asetpts=PTS-STARTPTS[basea]")
+        base_input_index=1+int(subtitle_path is not None)+int(music_path is not None)+int(logo_path is not None)+int(pip_path is not None)
+        track_labels=[]
+        for i,item in enumerate(validated_tracks):
+            index=base_input_index+i
+            delay=round(item["start"]*1000)
+            source_in=item["source_in"];track_duration=item["duration"];gain=item["gain"]
+            filters.append(f"[{index}:a:0]atrim=start={source_in:.6f}:duration={track_duration:.6f},asetpts=PTS-STARTPTS,adelay={delay}|{delay},apad,atrim=duration={total:.6f},volume={gain:.6f}[mt{i}]")
+            track_labels.append(f"[mt{i}]")
+        filters.append("[basea]"+"".join(track_labels)+f"amix=inputs={1+len(track_labels)}:duration=first:dropout_transition=0:normalize=0,alimiter=limit=.95:latency=1[a]")
     layer_input=video_label
     if logo_path is not None:
         corners={"top_left":("8","8"),"top_right":("W-w-8","8"),"bottom_left":("8","H-h-8"),"bottom_right":("W-w-8","H-h-8")}
@@ -328,6 +352,8 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
         args += ["-f","image2","-pattern_type","none","-c:v","png","-i",str(Path(logo_path).resolve())]
     if pip_path is not None:
         args += ["-protocol_whitelist","file,pipe","-f","mov","-i",str(Path(pip_path).resolve())]
+    for item in validated_tracks:
+        args += ["-i",str(item["path"].resolve())]
     args += ["-filter_complex_threads", "2", "-filter_complex", ";".join(filters), "-map", "[v]"]
     if has_audio:
         args += ["-map", "[a]", "-c:a", "aac", "-b:a", "160k"]

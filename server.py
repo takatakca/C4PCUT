@@ -14,6 +14,7 @@ import logos
 import image_library
 import video_library
 import audio_library
+import audio_tracks
 import pip_video
 import transitions
 import music
@@ -162,6 +163,9 @@ class Handler(BaseHTTPRequestHandler):
             asset=self.jobs[parts[3]]["folder"]/"logo.png"
             if asset.is_symlink() or not asset.is_file():return self.reply({"error":"Not found"},404)
             return self.file(asset,"image/png")
+        if len(parts)==5 and parts[1:3]==["api","audio-track"] and parts[3] in self.jobs and parts[4].endswith(".wav"):
+            if self.policy and "music" not in self.policy.features:return self.reply({"error":"Feature unavailable in this workspace"},403)
+            return self.file(audio_library.asset(self.jobs[parts[3]],parts[4][:-4]),"audio/wav")
         if len(parts) == 4 and parts[1:3] == ["api", "soundtrack"] and parts[3] in self.jobs:
             if self.policy and "music" not in self.policy.features:
                 return self.reply({"error":"Feature unavailable in this workspace"},403)
@@ -241,7 +245,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch_post(self,path):
         # Scope restrictions to new operations, not project recovery/deletion or old downloads.
-        feature={"/api/transcribe":"transcribe","/api/clipper/suggest":"clipper","/api/clipper/render":"clipper","/api/music/analyze":"music","/api/music/cuts":"music","/api/studio/import-pack":"studio_pack"}.get(path)
+        feature={"/api/transcribe":"transcribe","/api/clipper/suggest":"clipper","/api/clipper/render":"clipper","/api/music/analyze":"music","/api/music/cuts":"music","/api/audio/tracks/update":"music","/api/studio/import-pack":"studio_pack"}.get(path)
         if path.startswith("/api/music/import/") or path in {"/api/library/audio/archive","/api/library/audio/activate"}:
             feature="music"
         if self.policy and feature and feature not in self.policy.features:
@@ -374,6 +378,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.jobs.pop(job_id,None)
                 return self.reply({"deleted":True})
             job = self.jobs[job_id]
+            if path == "/api/audio/tracks/update":
+                selected=engine.validate_edits(payload.get("selected",[]),job["clips"],payload.get("edits",{}),payload.get("order"))
+                output_duration=sum(c["end"]-c["start"] for c in selected)
+                tracks=audio_tracks.validate(job,payload.get("tracks",[]),output_duration)
+                job["audio_tracks"]=tracks
+                return self.reply({"tracks":tracks})
             if path == "/api/library/audio/list":
                 return self.reply({"tracks":audio_library.inventory(job)})
             if path == "/api/library/audio/archive":
@@ -512,9 +522,11 @@ class Handler(BaseHTTPRequestHandler):
                 source_gain = music.validate_gain(payload.get("source_gain", 1))
                 preset,framing,quality=payload.get("preset","original"),payload.get("framing","fit"),payload.get("quality","standard")
                 duration=sum(c["end"]-c["start"] for c in selected)
+                track_state=audio_tracks.validate(job,payload.get("audio_tracks",job.get("audio_tracks",[])),duration)
+                render_tracks=audio_tracks.resolve(job,track_state)
                 engine.validate_render_budget(preset,framing,duration,quality)
                 if self.policy:
-                    self.policy.render(preset,framing,quality,duration,job["metadata"],caption_mode,use_music)
+                    self.policy.render(preset,framing,quality,duration,job["metadata"],caption_mode,use_music or bool(render_tracks))
                 ledger=self.ledger
                 usage_id=ledger.reserve(job_id,"clipper",duration,self.request_limit) if ledger else None
                 outcome="failed"
@@ -573,7 +585,7 @@ class Handler(BaseHTTPRequestHandler):
                         burn=captions.to_ass(mapped,caption_mode) if mapped and caption_mode!="soft" else None
                         engine.render(source,temp,selected,audio,subtitle if mapped and caption_mode=="soft" else None,
                                       music_path,music_gain,source_gain,burn_ass=burn,preset=preset,framing=framing,
-                                      quality=quality,cancel=cancel,progress=progress,title_ass=title_ass,logo_path=logo_asset if logo_settings["enabled"] else None,logo_position=logo_settings["position"],logo_size=logo_settings["size"],logo_opacity=logo_settings["opacity"],logo_start=logo_settings["start"],logo_end=logo_settings["end"],pip_path=pip_asset if pip_settings["enabled"] else None,pip_settings=pip_settings,transition=transition)
+                                      quality=quality,cancel=cancel,progress=progress,title_ass=title_ass,logo_path=logo_asset if logo_settings["enabled"] else None,logo_position=logo_settings["position"],logo_size=logo_settings["size"],logo_opacity=logo_settings["opacity"],logo_start=logo_settings["start"],logo_end=logo_settings["end"],pip_path=pip_asset if pip_settings["enabled"] else None,pip_settings=pip_settings,transition=transition,audio_tracks=render_tracks)
                         if cancel.is_set():
                             raise Cancelled()
                         temp.replace(folder/"export.mp4")

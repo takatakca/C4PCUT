@@ -1,5 +1,6 @@
 """Project-local archive of bounded normalized stereo PCM soundtracks."""
 import wave
+import json
 from pathlib import Path
 from image_library import copy_atomic, ID
 from video_library import digest
@@ -74,5 +75,16 @@ def activate(job,ident):
     return analysis
 
 def delete(job,ident):
-    asset(job,ident).unlink()
+    asset(job,ident)
+    if any(item.get("id")==ident for item in job.get("audio_tracks",[]) if isinstance(item,dict)):
+        raise ValueError("Remove this soundtrack from the current timeline and save before deleting it")
+    manifest=Path(job["folder"])/"project.json"
+    if manifest.is_file() and manifest.stat().st_size<=262144:
+        try:
+            state=json.loads(manifest.read_text(encoding="utf-8")).get("state",{})
+            if any(item.get("id")==ident for item in state.get("audio_tracks",[]) if isinstance(item,dict)):
+                raise ValueError("This soundtrack is used by the saved project; save without it before deleting")
+        except (json.JSONDecodeError,AttributeError,TypeError):
+            raise ValueError("Cannot safely verify saved soundtrack references")
+    (root(job)/(ident+".wav")).unlink()
     return inventory(job)

@@ -13,6 +13,7 @@ import logos
 import pip_video
 import transitions
 import music
+import audio_tracks as audio_track_engine
 import studio_pack
 
 ID = re.compile(r"[a-f0-9]{32}")
@@ -55,7 +56,7 @@ def restore_scene_layout(job, expected, replacement):
     job["clips"]=[dict(c) for c in replacement]
     return job["clips"]
 
-def validate_state(payload, clips, metadata, has_music, has_logo=False, pip_meta=None):
+def validate_state(payload, clips, metadata, has_music, has_logo=False, pip_meta=None, job=None):
     name=clean_name(payload.get("name"))
     selected=payload.get("selected",[])
     edits=payload.get("edits",{})
@@ -69,6 +70,11 @@ def validate_state(payload, clips, metadata, has_music, has_logo=False, pip_meta
     elif selected or edits:
         raise ValueError("No scenes available")
     order=engine.validate_order(selected,payload.get("order"))
+    ordered_clips=engine.validate_edits(selected,clips,edits,order) if selected else []
+    output_duration=sum(c["end"]-c["start"] for c in ordered_clips)
+    raw_audio_tracks=payload.get("audio_tracks",[])
+    if job is None and raw_audio_tracks:raise ValueError("Audio tracks require a project library")
+    audio_track_state=audio_track_engine.validate(job,raw_audio_tracks,output_duration) if job is not None else []
     use_music=payload.get("use_music",False)
     if type(use_music) is not bool or (use_music and not has_music):
         raise ValueError("Invalid music state")
@@ -91,7 +97,7 @@ def validate_state(payload, clips, metadata, has_music, has_logo=False, pip_meta
             "caption_mode":captions.validate_mode(payload.get("caption_mode","soft")),
             "use_music":use_music,"music_gain":music.validate_gain(payload.get("music_gain",.35)),
             "source_gain":music.validate_gain(payload.get("source_gain",1)),
-            "preset":preset,"framing":framing,"quality":quality}
+            "preset":preset,"framing":framing,"quality":quality,"audio_tracks":audio_track_state}
 
 MEDIA_FILES={"music":("music.wav","music_analysis"),"logo":("logo.png",None),"pip":("pip.mp4","pip_meta")}
 
@@ -119,13 +125,14 @@ def save(job, payload):
     folder=job["folder"]
     clips=validate_segments(job.get("clips",[]),job["metadata"]["duration"])
     pip_meta=job.get("pip_meta") if (folder/"pip.mp4").is_file() else None
-    state=validate_state(payload,clips,job["metadata"],(folder/"music.wav").is_file(),(folder/"logo.png").is_file(),pip_meta)
+    state=validate_state(payload,clips,job["metadata"],(folder/"music.wav").is_file(),(folder/"logo.png").is_file(),pip_meta,job)
     # Immutable soundtrack copy per saved revision. The current working
     # soundtrack can be replaced without changing the prior saved revision.
     revision=secrets.token_hex(16) if (folder/"music.wav").is_file() else None
     logo_revision=secrets.token_hex(16) if (folder/"logo.png").is_file() else None
     pip_revision=secrets.token_hex(16) if pip_meta else None
     manifest={"pip_revision":pip_revision,"pip_meta":pip_meta,"logo_revision":logo_revision,"version":1,"metadata":job["metadata"],"clips":clips,"state":state,"music_revision":revision}
+    job["audio_tracks"]=state["audio_tracks"]
     raw=json.dumps(manifest,ensure_ascii=False,allow_nan=False).encode("utf-8")
     if len(raw)>MAX_MANIFEST:
         raise ValueError("Project manifest too large")
@@ -181,14 +188,14 @@ def read(folder):
         if not isinstance(pip_revision,str) or not ID.fullmatch(pip_revision) or not (folder/f"saved-pip-{pip_revision}.mp4").is_file() or not isinstance(pip_meta,dict) or type(pip_meta.get("duration")) not in (int,float) or not .1<=pip_meta["duration"]<=30.04:
             raise ValueError("Invalid saved secondary video")
     elif pip_meta is not None:raise ValueError("Missing saved secondary revision")
-    data["state"]=validate_state(data["state"],clips,meta,revision is not None,logo_revision is not None,pip_meta)
+    data["state"]=validate_state(data["state"],clips,meta,revision is not None,logo_revision is not None,pip_meta,{"folder":folder,"metadata":meta})
     return data
 
 def restore(folder):
     data=read(folder)
     revision=data["music_revision"]
     track=folder/"music.wav"
-    result={"folder":folder,"metadata":data["metadata"],"clips":data["clips"]}
+    result={"folder":folder,"metadata":data["metadata"],"clips":data["clips"],"audio_tracks":data["state"].get("audio_tracks",[])}
     if revision:
         tmp=folder/"restore-music.pending"
         try:
