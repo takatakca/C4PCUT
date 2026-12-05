@@ -184,3 +184,6 @@
 - Final review correction ensures only main exports consume multitrack audio, clipper exports retain legacy behavior, preview players are project-scoped and pause during seeks. CI pending.
 
 - Browser smoke now covers two overlapping archived audio tracks through edit, export and saved-project reopen; workspace route isolation checks added. CI pending.
+
+## Simultaneous video overlays
+- PR #35 audio multitrack CI passed and merged. Video overlay backend now supports up to four silent archived videos on the output timeline, independently positioned and sized; project state and archive reference protection implemented. UI/CI pending. Production deployment remains open.
