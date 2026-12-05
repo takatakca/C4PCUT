@@ -226,3 +226,5 @@
 - Added bounded PCM WAV archive, content deduplication, validation and atomic activation with fresh onset analysis; music capability gates, scoped API/issuer, UI and unit/Chromium tests. Exact CI pending; no billing or production deployment.
 
 - Multitrack backend implementation committed as 822bae92f9162c2c65db87234da3f1b74a1170f2. Added real FFmpeg overlapping-frequency mix test, audio-track bounds/identity tests, project persistence and archive-reference guard tests. Exact CI pending.
+
+- Added editor UI for four independent audio lanes, timeline positioning, source in-point, duration, gain/mute, project save/open, and synchronized browser playback. Feature gate permits removing tracks after downgrade while blocking new/edited tracks. Exact CI pending.

@@ -176,3 +176,5 @@
 - PR #33 passed CI and merged. Added project audio archive (four WAVs, 160 MiB aggregate), activation with analysis and saved revision independence. CI pending. One active soundtrack; true simultaneous multitrack editing and production integration remain outstanding.
 
 - Multitrack backend commit 822bae92: simultaneous output-time audio mixing, project state persistence and archive reference protection implemented. New FFmpeg and project tests added; CI pending.
+
+- Multitrack editor UI now exposes up to four audio tracks with independent timing, source offsets, gain and mute, persistent project state and browser preview. Removal remains available after downgrade; adding/editing is music-entitled. CI pending.

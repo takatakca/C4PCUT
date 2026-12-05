@@ -245,7 +245,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch_post(self,path):
         # Scope restrictions to new operations, not project recovery/deletion or old downloads.
-        feature={"/api/transcribe":"transcribe","/api/clipper/suggest":"clipper","/api/clipper/render":"clipper","/api/music/analyze":"music","/api/music/cuts":"music","/api/audio/tracks/update":"music","/api/studio/import-pack":"studio_pack"}.get(path)
+        feature={"/api/transcribe":"transcribe","/api/clipper/suggest":"clipper","/api/clipper/render":"clipper","/api/music/analyze":"music","/api/music/cuts":"music","/api/studio/import-pack":"studio_pack"}.get(path)
         if path.startswith("/api/music/import/") or path in {"/api/library/audio/archive","/api/library/audio/activate"}:
             feature="music"
         if self.policy and feature and feature not in self.policy.features:
@@ -382,6 +382,8 @@ class Handler(BaseHTTPRequestHandler):
                 selected=engine.validate_edits(payload.get("selected",[]),job["clips"],payload.get("edits",{}),payload.get("order"))
                 output_duration=sum(c["end"]-c["start"] for c in selected)
                 tracks=audio_tracks.validate(job,payload.get("tracks",[]),output_duration)
+                if tracks and self.policy and "music" not in self.policy.features:
+                    return self.reply({"error":"Feature unavailable in this workspace"},403)
                 job["audio_tracks"]=tracks
                 return self.reply({"tracks":tracks})
             if path == "/api/library/audio/list":
