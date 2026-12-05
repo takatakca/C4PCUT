@@ -178,3 +178,5 @@
 - Multitrack backend commit 822bae92: simultaneous output-time audio mixing, project state persistence and archive reference protection implemented. New FFmpeg and project tests added; CI pending.
 
 - Multitrack editor UI now exposes up to four audio tracks with independent timing, source offsets, gain and mute, persistent project state and browser preview. Removal remains available after downgrade; adding/editing is music-entitled. CI pending.
+
+- Server review correction: multitrack validation/resolution is attached to main export (not promotional clip render); removing tracks with no selected scenes is supported; missing private audio assets return 404. New CI required.

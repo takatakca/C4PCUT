@@ -165,7 +165,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.file(asset,"image/png")
         if len(parts)==5 and parts[1:3]==["api","audio-track"] and parts[3] in self.jobs and parts[4].endswith(".wav"):
             if self.policy and "music" not in self.policy.features:return self.reply({"error":"Feature unavailable in this workspace"},403)
-            return self.file(audio_library.asset(self.jobs[parts[3]],parts[4][:-4]),"audio/wav")
+            try:asset=audio_library.asset(self.jobs[parts[3]],parts[4][:-4])
+            except ValueError:return self.reply({"error":"Not found"},404)
+            return self.file(asset,"audio/wav")
         if len(parts) == 4 and parts[1:3] == ["api", "soundtrack"] and parts[3] in self.jobs:
             if self.policy and "music" not in self.policy.features:
                 return self.reply({"error":"Feature unavailable in this workspace"},403)
@@ -379,7 +381,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"deleted":True})
             job = self.jobs[job_id]
             if path == "/api/audio/tracks/update":
-                selected=engine.validate_edits(payload.get("selected",[]),job["clips"],payload.get("edits",{}),payload.get("order"))
+                selected_ids=payload.get("selected",[])
+                selected=engine.validate_edits(selected_ids,job["clips"],payload.get("edits",{}),payload.get("order")) if selected_ids else []
                 output_duration=sum(c["end"]-c["start"] for c in selected)
                 tracks=audio_tracks.validate(job,payload.get("tracks",[]),output_duration)
                 if tracks and self.policy and "music" not in self.policy.features:
