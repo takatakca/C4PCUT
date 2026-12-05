@@ -62,7 +62,7 @@ class EngineTests(unittest.TestCase):
             engine.run(["ffmpeg","-nostdin","-y","-f","lavfi","-i","color=red:s=64x64:r=25:d=1","-an","-c:v","libx264","-pix_fmt","yuv420p",str(overlay)])
             tracks=[{"path":overlay,"start":.5,"source_in":0,"duration":1,"position":"top_left","size":30,"hidden":False}]
             engine.render(src,out,engine.segments(2,[]),False,video_tracks=tracks)
-            self.assertTrue(engine.probe(out)["video"])
+            self.assertGreater(engine.probe(out)["width"],0)
             def pixel(time,x,y):
                 raw=subprocess.run(["ffmpeg","-v","error","-ss",str(time),"-i",str(out),"-frames:v","1","-vf",f"crop=1:1:{x}:{y},format=rgb24","-f","rawvideo","-"],check=True,capture_output=True).stdout
                 return tuple(raw[:3])

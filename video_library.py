@@ -42,7 +42,7 @@ def inventory(job):
     for path in sorted(folder.iterdir()):
         if path.suffix!=".mp4" or not ID.fullmatch(path.stem):continue
         meta=metadata(path)
-        result.append({"id":path.stem,"bytes":checked_size(path),"duration":meta["duration"],"width":meta["width"],"height":meta["height"]})
+        result.append({"id":path.stem,"bytes":checked_size(path),"duration":meta["duration"]})
         if len(result)>MAX_VIDEOS or sum(x["bytes"] for x in result)>MAX_TOTAL_BYTES:
             raise ValueError("Video library exceeds storage limits")
     return result

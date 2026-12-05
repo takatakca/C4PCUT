@@ -242,3 +242,5 @@
 ## Simultaneous video overlay tracks
 - PR #35 multitrack audio CI 47579505164 passed both test and Chromium jobs; merged at 4eafd34f493411eba647977e08d1fd380acc8715.
 - Video overlay backend, output-time FFmpeg compositor, project persistence, archive deletion guard, workspace-scoped update/stream routes and editor preview controls added. Added pixel-level FFmpeg composition, project round-trip and workspace tests. CI pending.
+
+- CI run 47580285167: compileall, Node syntax and browser suite were clean; Python unit suite exposed two test/metadata assumptions (probe uses width/height fields, a mocked metadata result only provides duration). Inventory now publishes only required duration; FFmpeg pixel test checks probed width. Re-run pending.

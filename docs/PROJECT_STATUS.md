@@ -190,3 +190,5 @@
 
 ## Simultaneous video overlay tracks
 - Audio multitrack V1 is merged and CI-verified. Video overlay V1 now supports up to four archived silent clips on the output timeline with independent start/source in/duration/corner/size/visibility, live preview and FFmpeg export. Project state and asset deletion protection are implemented. New CI pending.
+
+- Video overlay CI first run found two test/metadata assumptions; corrected inventory output to the stable duration field and corrected the FFmpeg probe assertion. Re-run required.
