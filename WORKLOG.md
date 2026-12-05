@@ -224,3 +224,5 @@
 ## Project audio library
 - PR #33 CI 46357808013 succeeded and merged at 8e6591c2138c9b1bf82c7e9fbab18575adff9b95.
 - Added bounded PCM WAV archive, content deduplication, validation and atomic activation with fresh onset analysis; music capability gates, scoped API/issuer, UI and unit/Chromium tests. Exact CI pending; no billing or production deployment.
+
+- Multitrack backend implementation committed as 822bae92f9162c2c65db87234da3f1b74a1170f2. Added real FFmpeg overlapping-frequency mix test, audio-track bounds/identity tests, project persistence and archive-reference guard tests. Exact CI pending.

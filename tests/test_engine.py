@@ -26,6 +26,35 @@ class EngineTests(unittest.TestCase):
             self.assertAlmostEqual(engine.probe(out)["duration"], 2, delta=.2)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_render_two_output_timeline_audio_tracks_without_source_audio(self):
+        import wave
+        import array
+        import math
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);src=root/"silent.mp4";out=root/"mixed.mp4"
+            engine.run(["ffmpeg","-nostdin","-y","-f","lavfi","-i","color=black:s=160x120:r=25:d=2","-c:v","libx264","-pix_fmt","yuv420p",str(src)])
+            paths=[]
+            for freq in (440,880):
+                path=root/f"{freq}.wav";rate=48000
+                with wave.open(str(path),"wb") as w:
+                    w.setnchannels(2);w.setsampwidth(2);w.setframerate(rate)
+                    samples=array.array("h")
+                    for i in range(rate):
+                        value=int(5000*math.sin(2*math.pi*freq*i/rate));samples.extend((value,value))
+                    w.writeframes(samples.tobytes())
+                paths.append(path)
+            tracks=[{"path":paths[0],"start":0,"source_in":0,"duration":1,"gain":.7,"muted":False},{"path":paths[1],"start":.5,"source_in":0,"duration":1,"gain":.7,"muted":False}]
+            engine.render(src,out,engine.segments(2,[]),False,audio_tracks=tracks)
+            info=engine.probe(out);self.assertTrue(info["audio"]);self.assertAlmostEqual(info["duration"],2,delta=.2)
+            raw=subprocess.run(["ffmpeg","-v","error","-i",str(out),"-map","0:a:0","-ac","1","-ar","8000","-f","s16le","-"],check=True,capture_output=True).stdout
+            samples=array.array("h");samples.frombytes(raw)
+            def correlation(freq,start,end):
+                window=samples[int(start*8000):min(len(samples),int(end*8000))]
+                return abs(sum(v*math.sin(2*math.pi*freq*i/8000) for i,v in enumerate(window)))/max(1,len(window))
+            self.assertGreater(correlation(440,.2,.4),100);self.assertGreater(correlation(440,.7,.9),100)
+            self.assertGreater(correlation(880,.7,.9),100);self.assertGreater(correlation(880,1.2,1.4),100)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_visuals_with_real_audio(self):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d)/"input.mp4"
