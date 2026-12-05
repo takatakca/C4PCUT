@@ -14,6 +14,7 @@ import pip_video
 import transitions
 import music
 import audio_tracks as audio_track_engine
+import video_tracks as video_track_engine
 import studio_pack
 
 ID = re.compile(r"[a-f0-9]{32}")
@@ -73,8 +74,10 @@ def validate_state(payload, clips, metadata, has_music, has_logo=False, pip_meta
     ordered_clips=engine.validate_edits(selected,clips,edits,order) if selected else []
     output_duration=sum(c["end"]-c["start"] for c in ordered_clips)
     raw_audio_tracks=payload.get("audio_tracks",[])
-    if job is None and raw_audio_tracks:raise ValueError("Audio tracks require a project library")
+    raw_video_tracks=payload.get("video_tracks",[])
+    if job is None and (raw_audio_tracks or raw_video_tracks):raise ValueError("Media tracks require a project library")
     audio_track_state=audio_track_engine.validate(job,raw_audio_tracks,output_duration) if job is not None else []
+    video_track_state=video_track_engine.validate(job,raw_video_tracks,output_duration) if job is not None else []
     use_music=payload.get("use_music",False)
     if type(use_music) is not bool or (use_music and not has_music):
         raise ValueError("Invalid music state")
@@ -97,7 +100,7 @@ def validate_state(payload, clips, metadata, has_music, has_logo=False, pip_meta
             "caption_mode":captions.validate_mode(payload.get("caption_mode","soft")),
             "use_music":use_music,"music_gain":music.validate_gain(payload.get("music_gain",.35)),
             "source_gain":music.validate_gain(payload.get("source_gain",1)),
-            "preset":preset,"framing":framing,"quality":quality,"audio_tracks":audio_track_state}
+            "preset":preset,"framing":framing,"quality":quality,"audio_tracks":audio_track_state,"video_tracks":video_track_state}
 
 MEDIA_FILES={"music":("music.wav","music_analysis"),"logo":("logo.png",None),"pip":("pip.mp4","pip_meta")}
 
@@ -133,6 +136,7 @@ def save(job, payload):
     pip_revision=secrets.token_hex(16) if pip_meta else None
     manifest={"pip_revision":pip_revision,"pip_meta":pip_meta,"logo_revision":logo_revision,"version":1,"metadata":job["metadata"],"clips":clips,"state":state,"music_revision":revision}
     job["audio_tracks"]=state["audio_tracks"]
+    job["video_tracks"]=state["video_tracks"]
     raw=json.dumps(manifest,ensure_ascii=False,allow_nan=False).encode("utf-8")
     if len(raw)>MAX_MANIFEST:
         raise ValueError("Project manifest too large")
@@ -195,7 +199,7 @@ def restore(folder):
     data=read(folder)
     revision=data["music_revision"]
     track=folder/"music.wav"
-    result={"folder":folder,"metadata":data["metadata"],"clips":data["clips"],"audio_tracks":data["state"].get("audio_tracks",[])}
+    result={"folder":folder,"metadata":data["metadata"],"clips":data["clips"],"audio_tracks":data["state"].get("audio_tracks",[]),"video_tracks":data["state"].get("video_tracks",[])}
     if revision:
         tmp=folder/"restore-music.pending"
         try:

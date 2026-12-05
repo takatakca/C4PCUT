@@ -1,5 +1,6 @@
 """Bounded archive of already normalized, silent project-local secondary clips."""
 import hashlib
+import json
 from pathlib import Path
 import engine
 import pip_video
@@ -40,7 +41,8 @@ def inventory(job):
     if not folder.exists():return result
     for path in sorted(folder.iterdir()):
         if path.suffix!=".mp4" or not ID.fullmatch(path.stem):continue
-        result.append({"id":path.stem,"bytes":checked_size(path)})
+        meta=metadata(path)
+        result.append({"id":path.stem,"bytes":checked_size(path),"duration":meta["duration"],"width":meta["width"],"height":meta["height"]})
         if len(result)>MAX_VIDEOS or sum(x["bytes"] for x in result)>MAX_TOTAL_BYTES:
             raise ValueError("Video library exceeds storage limits")
     return result
@@ -72,5 +74,16 @@ def activate(job,ident):
     return meta
 
 def delete(job,ident):
-    asset(job,ident).unlink()
+    asset(job,ident)
+    if any(item.get("id")==ident for item in job.get("video_tracks",[]) if isinstance(item,dict)):
+        raise ValueError("Remove this video from the current timeline and save before deleting it")
+    manifest=Path(job["folder"])/"project.json"
+    if manifest.is_file() and manifest.stat().st_size<=262144:
+        try:
+            state=json.loads(manifest.read_text(encoding="utf-8")).get("state",{})
+            if any(item.get("id")==ident for item in state.get("video_tracks",[]) if isinstance(item,dict)):
+                raise ValueError("This video is used by the saved project; save without it before deleting")
+        except (json.JSONDecodeError,AttributeError,TypeError):
+            raise ValueError("Cannot safely verify saved video references")
+    (root(job)/(ident+".mp4")).unlink()
     return inventory(job)

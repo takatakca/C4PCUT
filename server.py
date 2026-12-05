@@ -15,6 +15,7 @@ import image_library
 import video_library
 import audio_library
 import audio_tracks
+import video_tracks
 import pip_video
 import transitions
 import music
@@ -163,6 +164,10 @@ class Handler(BaseHTTPRequestHandler):
             asset=self.jobs[parts[3]]["folder"]/"logo.png"
             if asset.is_symlink() or not asset.is_file():return self.reply({"error":"Not found"},404)
             return self.file(asset,"image/png")
+        if len(parts)==5 and parts[1:3]==["api","video-track"] and parts[3] in self.jobs and parts[4].endswith(".mp4"):
+            try:asset=video_library.asset(self.jobs[parts[3]],parts[4][:-4])
+            except ValueError:return self.reply({"error":"Not found"},404)
+            return self.file(asset,"video/mp4")
         if len(parts)==5 and parts[1:3]==["api","audio-track"] and parts[3] in self.jobs and parts[4].endswith(".wav"):
             if self.policy and "music" not in self.policy.features:return self.reply({"error":"Feature unavailable in this workspace"},403)
             try:asset=audio_library.asset(self.jobs[parts[3]],parts[4][:-4])
@@ -380,6 +385,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.jobs.pop(job_id,None)
                 return self.reply({"deleted":True})
             job = self.jobs[job_id]
+            if path == "/api/video/tracks/update":
+                selected_ids=payload.get("selected",[])
+                selected=engine.validate_edits(selected_ids,job["clips"],payload.get("edits",{}),payload.get("order")) if selected_ids else []
+                output_duration=sum(c["end"]-c["start"] for c in selected)
+                tracks=video_tracks.validate(job,payload.get("tracks",[]),output_duration)
+                job["video_tracks"]=tracks
+                return self.reply({"tracks":tracks})
             if path == "/api/audio/tracks/update":
                 selected_ids=payload.get("selected",[])
                 selected=engine.validate_edits(selected_ids,job["clips"],payload.get("edits",{}),payload.get("order")) if selected_ids else []
@@ -573,6 +585,8 @@ class Handler(BaseHTTPRequestHandler):
                 duration=sum(c["end"]-c["start"] for c in selected)
                 track_state=audio_tracks.validate(job,payload.get("audio_tracks",job.get("audio_tracks",[])),duration)
                 render_tracks=audio_tracks.resolve(job,track_state)
+                video_track_state=video_tracks.validate(job,payload.get("video_tracks",job.get("video_tracks",[])),duration)
+                render_video_tracks=video_tracks.resolve(job,video_track_state)
                 engine.validate_render_budget(preset,framing,duration,quality)
                 if self.policy:
                     self.policy.render(preset,framing,quality,duration,job["metadata"],caption_mode,use_music or bool(render_tracks))
@@ -590,7 +604,7 @@ class Handler(BaseHTTPRequestHandler):
                         burn=captions.to_ass(mapped,caption_mode) if mapped and caption_mode!="soft" else None
                         engine.render(source,temp,selected,audio,subtitle if mapped and caption_mode=="soft" else None,
                                       music_path,music_gain,source_gain,burn_ass=burn,preset=preset,framing=framing,
-                                      quality=quality,cancel=cancel,progress=progress,title_ass=title_ass,logo_path=logo_asset if logo_settings["enabled"] else None,logo_position=logo_settings["position"],logo_size=logo_settings["size"],logo_opacity=logo_settings["opacity"],logo_start=logo_settings["start"],logo_end=logo_settings["end"],pip_path=pip_asset if pip_settings["enabled"] else None,pip_settings=pip_settings,transition=transition,audio_tracks=render_tracks)
+                                      quality=quality,cancel=cancel,progress=progress,title_ass=title_ass,logo_path=logo_asset if logo_settings["enabled"] else None,logo_position=logo_settings["position"],logo_size=logo_settings["size"],logo_opacity=logo_settings["opacity"],logo_start=logo_settings["start"],logo_end=logo_settings["end"],pip_path=pip_asset if pip_settings["enabled"] else None,pip_settings=pip_settings,transition=transition,audio_tracks=render_tracks,video_tracks=render_video_tracks)
                         if cancel.is_set():
                             raise Cancelled()
                         temp.replace(folder/"export.mp4")
