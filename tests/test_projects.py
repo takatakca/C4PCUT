@@ -35,6 +35,28 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(projects.validate_state({"name":"legacy","selected":[1,0]},clips,meta,False)["order"],[0,1])
             with self.assertRaises(ValueError):projects.save(job,{"name":"invalid","selected":[0,1],"order":[1,1]})
             self.assertEqual(projects.read(folder)["state"]["order"],[1,0])
+    def test_audio_track_state_roundtrip_and_archive_reference_protection(self):
+        import wave
+        import array
+        import audio_library
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d);(folder/"source.media").write_bytes(b"source")
+            meta={"duration":4,"width":160,"height":120,"audio":False};clips=engine.segments(4,[2])
+            job={"folder":folder,"metadata":meta,"clips":clips};music_path=folder/"music.wav"
+            with wave.open(str(music_path),"wb") as w:
+                w.setnchannels(2);w.setsampwidth(2);w.setframerate(48000);w.writeframes(array.array("h",[1000,-1000]*96000).tobytes())
+            item=audio_library.archive(job)[0]
+            tracks=[{"id":item["id"],"start":.5,"source_in":.25,"duration":1,"gain":.6,"muted":False}]
+            state=projects.save(job,{"name":"Multi audio","selected":[0,1],"audio_tracks":tracks})
+            self.assertEqual(state["audio_tracks"],tracks);self.assertEqual(projects.read(folder)["state"]["audio_tracks"],tracks)
+            with self.assertRaises(ValueError):audio_library.delete(job,item["id"])
+            with self.assertRaises(ValueError):projects.save(job,{"name":"Bad","selected":[0],"audio_tracks":[{**tracks[0],"start":1.5}]})
+            self.assertEqual(projects.read(folder)["state"]["audio_tracks"],tracks)
+            job["audio_tracks"]=[]
+            projects.save(job,{"name":"Multi audio","selected":[0,1],"audio_tracks":[]})
+            audio_library.delete(job,item["id"])
+            self.assertEqual(projects.read(folder)["state"]["audio_tracks"],[])
+
     def test_empty_selection_and_invalid_state(self):
         meta={"duration":4}
         clips=engine.segments(4,[2])

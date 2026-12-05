@@ -224,3 +224,13 @@
 ## Project audio library
 - PR #33 CI 46357808013 succeeded and merged at 8e6591c2138c9b1bf82c7e9fbab18575adff9b95.
 - Added bounded PCM WAV archive, content deduplication, validation and atomic activation with fresh onset analysis; music capability gates, scoped API/issuer, UI and unit/Chromium tests. Exact CI pending; no billing or production deployment.
+
+- Multitrack backend implementation committed as 822bae92f9162c2c65db87234da3f1b74a1170f2. Added real FFmpeg overlapping-frequency mix test, audio-track bounds/identity tests, project persistence and archive-reference guard tests. Exact CI pending.
+
+- Added editor UI for four independent audio lanes, timeline positioning, source in-point, duration, gain/mute, project save/open, and synchronized browser playback. Feature gate permits removing tracks after downgrade while blocking new/edited tracks. Exact CI pending.
+
+- Review found audio-track validation had landed in the promotional clip render handler instead of the main export handler. Moved validation and FFmpeg track resolution to `/api/render`; restored clipper behavior. Empty selection now allows removing all tracks, and missing archive GETs return 404 safely. CI rerun required.
+
+- Follow-up review moved track validation out of the clipper path into the main export path (targeted by handler boundary); fixed preview player identity across project switches and pause/resync on timeline seeks. CI pending.
+
+- Added Chromium end-to-end coverage for two archived soundtracks, overlapping timeline placement, independent start/gain/length, simultaneous preview, export and project reopen persistence. Added cross-workspace checks for the track-update route. CI pending.
