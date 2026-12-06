@@ -55,6 +55,49 @@ class EngineTests(unittest.TestCase):
             self.assertGreater(correlation(880,.7,.9),100);self.assertGreater(correlation(880,1.2,1.4),100)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_simultaneous_video_overlay_timing_and_position(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);src=root/"base.mp4";overlay=root/"overlay.mp4";out=root/"composite.mp4"
+            engine.run(["ffmpeg","-nostdin","-y","-f","lavfi","-i","color=blue:s=320x240:r=25:d=2","-c:v","libx264","-pix_fmt","yuv420p",str(src)])
+            engine.run(["ffmpeg","-nostdin","-y","-f","lavfi","-i","color=red:s=64x64:r=25:d=1","-an","-c:v","libx264","-pix_fmt","yuv420p",str(overlay)])
+            tracks=[{"path":overlay,"start":.5,"source_in":0,"duration":1,"position":"top_left","size":30,"hidden":False}]
+            engine.render(src,out,engine.segments(2,[]),False,video_tracks=tracks)
+            self.assertGreater(engine.probe(out)["width"],0)
+            def pixel(time,x,y):
+                raw=subprocess.run(["ffmpeg","-v","error","-ss",str(time),"-i",str(out),"-frames:v","1","-vf",f"crop=1:1:{x}:{y},format=rgb24","-f","rawvideo","-"],check=True,capture_output=True).stdout
+                return tuple(raw[:3])
+            before=pixel(.25,30,30);during=pixel(.75,30,30);center=pixel(.75,160,120);after=pixel(1.7,30,30)
+            self.assertGreater(before[2],before[0]);self.assertGreater(during[0],during[2]);self.assertGreater(center[2],center[0]);self.assertGreater(after[2],after[0])
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_video_overlays_stack_with_logo_pip_audio_tracks_and_titles(self):
+        import titles
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);src=root/"base.mp4";out=root/"stack.mp4"
+            engine.run(["ffmpeg","-nostdin","-y","-f","lavfi","-i","color=blue:s=320x240:r=25:d=2","-f","lavfi","-i","sine=frequency=440:duration=2","-c:v","libx264","-pix_fmt","yuv420p","-c:a","aac","-shortest",str(src)])
+            def clip(name,color):
+                path=root/name
+                engine.run(["ffmpeg","-nostdin","-y","-f","lavfi","-i",f"color={color}:s=64x64:r=25:d=2","-an","-c:v","libx264","-pix_fmt","yuv420p",str(path)]);return path
+            logo=root/"logo.png";engine.run(["ffmpeg","-nostdin","-y","-f","lavfi","-i","color=lime:s=64x64","-frames:v","1",str(logo)])
+            wav=root/"track.wav";engine.run(["ffmpeg","-nostdin","-y","-f","lavfi","-i","sine=frequency=880:duration=2","-ac","2","-ar","48000",str(wav)])
+            pip=clip("pip.mp4","yellow");red=clip("red.mp4","red");white=clip("white.mp4","white")
+            pip_settings={"enabled":True,"position":"bottom_left","size":30,"start":0,"source_in":0,"length":2}
+            audio=[{"path":wav,"start":0,"source_in":0,"duration":2,"gain":1,"muted":False}]
+            videos=[{"path":red,"start":0,"source_in":0,"duration":2,"position":"top_left","size":30,"hidden":False},
+                    {"path":white,"start":0,"source_in":0,"duration":2,"position":"bottom_right","size":30,"hidden":False}]
+            title=titles.to_ass(titles.validate([{"start":0,"end":2,"text":"STACK","position":"center","style":"classic"}],2))
+            engine.render(src,out,engine.segments(2,[]),True,title_ass=title,logo_path=logo,logo_position="top_right",
+                          pip_path=pip,pip_settings=pip_settings,audio_tracks=audio,video_tracks=videos)
+            info=engine.probe(out);self.assertEqual((info["width"],info["height"]),(320,240));self.assertTrue(info["audio"])
+            def pixel(x,y):
+                raw=subprocess.run(["ffmpeg","-v","error","-ss","1","-i",str(out),"-frames:v","1","-vf",f"crop=1:1:{x}:{y},format=rgb24","-f","rawvideo","-"],check=True,capture_output=True).stdout
+                return tuple(raw[:3])
+            r,g,b=pixel(30,30);self.assertGreater(r,150);self.assertLess(g,100)          # red overlay
+            r,g,b=pixel(290,210);self.assertTrue(min(r,g,b)>180)                          # white overlay
+            r,g,b=pixel(290,30);self.assertGreater(g,150);self.assertLess(r,100)          # lime logo
+            r,g,b=pixel(30,210);self.assertGreater(r,150);self.assertGreater(g,150);self.assertLess(b,100)  # yellow PiP
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_visuals_with_real_audio(self):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d)/"input.mp4"

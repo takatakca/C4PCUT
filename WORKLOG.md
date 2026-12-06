@@ -234,3 +234,15 @@
 - Follow-up review moved track validation out of the clipper path into the main export path (targeted by handler boundary); fixed preview player identity across project switches and pause/resync on timeline seeks. CI pending.
 
 - Added Chromium end-to-end coverage for two archived soundtracks, overlapping timeline placement, independent start/gain/length, simultaneous preview, export and project reopen persistence. Added cross-workspace checks for the track-update route. CI pending.
+
+## Simultaneous video overlay tracks
+- PR #35 CI 47579505164 passed both test and Chromium browser jobs; merged at 4eafd34f493411eba647977e08d1fd380acc8715. Multitrack audio V1 is now in main.
+- Added validated backend/project state for up to four independent silent video overlays, with output start/source in/duration/position/size/hidden controls, archive reference protection and FFmpeg overlay composition. UI timeline and preview implementation in progress; exact CI pending.
+
+## Simultaneous video overlay tracks
+- PR #35 multitrack audio CI 47579505164 passed both test and Chromium jobs; merged at 4eafd34f493411eba647977e08d1fd380acc8715.
+- Video overlay backend, output-time FFmpeg compositor, project persistence, archive deletion guard, workspace-scoped update/stream routes and editor preview controls added. Added pixel-level FFmpeg composition, project round-trip and workspace tests. CI pending.
+
+- CI run 47580285167: compileall, Node syntax and browser suite were clean; Python unit suite exposed two test/metadata assumptions (probe uses width/height fields, a mocked metadata result only provides duration). Inventory now publishes only required duration; FFmpeg pixel test checks probed width. Re-run pending.
+
+- 2026-12-05 — PR #36 CI 47580405765 : tests Chromium OK, tests Python en échec sur `test_video_library.test_limits_and_paths`. Cause : `video_library.inventory()` sonde maintenant chaque MP4 avec ffprobe (durée exposée aux pistes overlay), mais la dernière assertion du test s'exécutait hors du `patch` de `metadata`, sur un faux fichier de 4 octets. Correction limitée au test (périmètre du patch). Ajout d'un test FFmpeg réel empilant titres incrustés + logo + PiP + piste audio multitrack + deux overlays vidéo (vérification pixel par couche, géométrie et présence audio). Suite locale : 91 tests Python OK, 7 tests Node OK. CI exacte requise avant fusion. Aucun déploiement, aucun service payant, aucun envoi externe. — Taktak

@@ -41,6 +41,6 @@ class VideoLibraryTests(unittest.TestCase):
                     video_library.archive(job)
                     (folder/"pip.mp4").write_bytes(b"other")
                     with self.assertRaises(ValueError):video_library.archive(job)
-            for ident in ("../pip",None,"a"*64):
-                with self.assertRaises(ValueError):video_library.delete(job,ident)
-            self.assertEqual(len(video_library.inventory(job)),1)
+                for ident in ("../pip",None,"a"*64):
+                    with self.assertRaises(ValueError):video_library.delete(job,ident)
+                self.assertEqual(len(video_library.inventory(job)),1)

@@ -184,3 +184,14 @@
 - Final review correction ensures only main exports consume multitrack audio, clipper exports retain legacy behavior, preview players are project-scoped and pause during seeks. CI pending.
 
 - Browser smoke now covers two overlapping archived audio tracks through edit, export and saved-project reopen; workspace route isolation checks added. CI pending.
+
+## Simultaneous video overlays
+- PR #35 audio multitrack CI passed and merged. Video overlay backend now supports up to four silent archived videos on the output timeline, independently positioned and sized; project state and archive reference protection implemented. UI/CI pending. Production deployment remains open.
+
+## Simultaneous video overlay tracks
+- Audio multitrack V1 is merged and CI-verified. Video overlay V1 now supports up to four archived silent clips on the output timeline with independent start/source in/duration/corner/size/visibility, live preview and FFmpeg export. Project state and asset deletion protection are implemented. New CI pending.
+
+- Video overlay CI first run found two test/metadata assumptions; corrected inventory output to the stable duration field and corrected the FFmpeg probe assertion. Re-run required.
+
+## Video overlay tracks (PR #36)
+- Correction du test d'inventaire de la bibliothèque vidéo (patch ffprobe hors périmètre) et ajout d'un test de composition réelle combinant toutes les couches visuelles. Testé localement ; CI exacte en attente. Non déployé ; pas de production, facturation ni intégration V1 en direct. — Taktak

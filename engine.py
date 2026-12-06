@@ -226,7 +226,7 @@ def validate_render_budget(preset, framing, duration, quality):
     if dims and max(dims)>=2560 and duration>120:
         raise ValueError("QHD export limited to 120 seconds")
 
-def render(source, output, clips, audio, subtitle_path=None, music_path=None, music_gain=.35, source_gain=1, burn_ass=None, preset="original", framing="fit", quality="standard", cancel=None, progress=None, title_ass=None, logo_path=None, logo_position="top_right", logo_size=20, logo_opacity=1, logo_start=0, logo_end=None, pip_path=None, pip_settings=None, transition=None, audio_tracks=None):
+def render(source, output, clips, audio, subtitle_path=None, music_path=None, music_gain=.35, source_gain=1, burn_ass=None, preset="original", framing="fit", quality="standard", cancel=None, progress=None, title_ass=None, logo_path=None, logo_position="top_right", logo_size=20, logo_opacity=1, logo_start=0, logo_end=None, pip_path=None, pip_settings=None, transition=None, audio_tracks=None, video_tracks=None):
     total=sum(c["end"]-c["start"] for c in clips)
     validate_render_budget(preset,framing,total,quality)
     progress=progress or (lambda value: None)
@@ -249,6 +249,16 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
             raise ValueError("Invalid output audio track")
         if not item["muted"]:validated_tracks.append({**item,"path":path})
     if len(validated_tracks)>4:raise ValueError("Maximum four output audio tracks")
+    video_positions={"top_left":("8","8"),"top_right":("W-w-8","8"),"bottom_left":("8","H-h-8"),"bottom_right":("W-w-8","H-h-8")}
+    validated_video_tracks=[]
+    for item in video_tracks or []:
+        if not isinstance(item,dict) or set(item)!={"path","start","source_in","duration","position","size","hidden"}:
+            raise ValueError("Invalid output video track")
+        path=Path(item["path"]);start,source_in,duration=(item[k] for k in ("start","source_in","duration"))
+        if path.is_symlink() or not path.is_file() or any(type(v) not in (int,float) or not math.isfinite(v) for v in (start,source_in,duration)) or start<0 or source_in<0 or duration<.1 or start+duration>total+.001 or item["position"] not in video_positions or type(item["size"]) is not int or not 15<=item["size"]<=50 or type(item["hidden"]) is not bool:
+            raise ValueError("Invalid output video track")
+        if not item["hidden"]:validated_video_tracks.append({**item,"path":path})
+    if len(validated_video_tracks)>4:raise ValueError("Maximum four output video tracks")
     has_audio = segment_audio or bool(validated_tracks)
     # A zoom operation needs a fixed output geometry and frame rate. Normalize
     # every scene in that sequence to keep concat inputs compatible.
@@ -289,7 +299,7 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
         import pip_video
         pip=pip_video.validate(pip_settings,probe(pip_path))
         if not pip["enabled"]:raise ValueError("Picture-in-picture must be enabled")
-    video_label = "[joined]" if has_layers or logo_path is not None or pip_path is not None else "[v]"
+    video_label = "[joined]" if has_layers or logo_path is not None or pip_path is not None or validated_video_tracks else "[v]"
     concat_audio_label="[basea]" if validated_tracks and segment_audio else "[a]"
     filters.append("".join(inputs) + f"concat=n={len(clips)}:v=1:a={int(segment_audio)}" + video_label + (concat_audio_label if segment_audio else ""))
     if validated_tracks:
@@ -321,7 +331,7 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
         filters.append(f"[{logo_index}:v:0]scale={edge}:{edge}:force_original_aspect_ratio=decrease,format=rgba,colorchannelmixer=aa={logo_opacity:.6f}[logo]")
         end=min(total,logo_end) if logo_end is not None else total
         enabled=f"gte(t,{logo_start:.6f})*lt(t,{end:.6f})"
-        layer_input="[watermarked]" if has_layers or pip_path is not None else "[v]"
+        layer_input="[watermarked]" if has_layers or pip_path is not None or validated_video_tracks else "[v]"
         filters.append(f"[joined][logo]overlay=x={x}:y={y}:eof_action=repeat:repeatlast=1:enable='{enabled}'{layer_input}")
     if pip_path is not None:
         corners={"top_left":("8","8"),"top_right":("W-w-8","8"),"bottom_left":("8","H-h-8"),"bottom_right":("W-w-8","H-h-8")}
@@ -333,10 +343,25 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
         edge=max(2,int(min(w,h)*pip["size"]/100)//2*2)
         start,source_in,length=(pip[k] for k in ("start","source_in","length"))
         filters.append(f"[{pip_index}:v:0]trim=start={source_in:.6f}:duration={length:.6f},setpts=PTS-STARTPTS+{start:.6f}/TB,scale={edge}:{edge}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[pip]")
-        destination="[composited]" if has_layers else "[v]"
+        destination="[composited]" if has_layers or validated_video_tracks else "[v]"
         enabled=f"gte(t,{start:.6f})*lt(t,{min(total,start+length):.6f})"
         filters.append(f"{layer_input}[pip]overlay=x={x}:y={y}:eof_action=pass:repeatlast=0:enable='{enabled}'{destination}")
         layer_input=destination
+    if validated_video_tracks:
+        if dimensions is None:
+            info=probe(source);w,h=info["width"],info["height"]
+        else:w,h=dimensions
+        video_index_base=1+int(subtitle_path is not None)+int(music_path is not None)+int(logo_path is not None)+int(pip_path is not None)+len(validated_tracks)
+        base=layer_input
+        for i,item in enumerate(validated_video_tracks):
+            index=video_index_base+i;x,y=video_positions[item["position"]]
+            edge=max(2,int(min(w,h)*item["size"]/100)//2*2)
+            start=item["start"];source_in=item["source_in"];duration=item["duration"]
+            filters.append(f"[{index}:v:0]trim=start={source_in:.6f}:duration={duration:.6f},setpts=PTS-STARTPTS+{start:.6f}/TB,scale={edge}:{edge}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[vt{i}]")
+            output_label=f"[vcomp{i}]" if i<len(validated_video_tracks)-1 or has_layers else "[v]"
+            filters.append(f"{base}[vt{i}]overlay=x={x}:y={y}:eof_action=pass:repeatlast=0:enable='gte(t,{start:.6f})*lt(t,{start+duration:.6f})'{output_label}")
+            base=output_label
+        if has_layers:layer_input=base
     if has_layers:
         stages=[]
         if title_ass is not None:stages.append("ass=filename=titles.ass")
@@ -354,6 +379,8 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
         args += ["-protocol_whitelist","file,pipe","-f","mov","-i",str(Path(pip_path).resolve())]
     for item in validated_tracks:
         args += ["-i",str(item["path"].resolve())]
+    for item in validated_video_tracks:
+        args += ["-protocol_whitelist","file,pipe","-f","mov","-i",str(item["path"].resolve())]
     args += ["-filter_complex_threads", "2", "-filter_complex", ";".join(filters), "-map", "[v]"]
     if has_audio:
         args += ["-map", "[a]", "-c:a", "aac", "-b:a", "160k"]
