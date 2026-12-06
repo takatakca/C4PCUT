@@ -17,7 +17,7 @@ python3 -m unittest discover -s tests -v
 ```
 FFmpeg integration tests are skipped when binaries are missing.
 
-See [project status](docs/PROJECT_STATUS.md) and [worklog](WORKLOG.md).
+See [project status](docs/PROJECT_STATUS.md), [worklog](WORKLOG.md) and [finalisation status](docs/FINALISATION.md).
 
 Timeline enhancement: analysis also generates genuine scene thumbnails and source audio peak envelopes. Click the ruler to seek; undo/redo restores scene selection within the active session. Effects, captions and music tracks remain placeholders.
 
