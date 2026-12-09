@@ -232,7 +232,9 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
     progress=progress or (lambda value: None)
     import transitions
     transition=transitions.validate(transition)
-    boundaries=transitions.halves(clips,transition)
+    dissolve=transition["mode"]=="dissolve"
+    boundaries=transitions.halves(clips,transition,probe(source)["duration"] if dissolve else None)
+    dissolve=dissolve and any(boundaries)
     # Normalize timestamps and concatenate independently trimmed video/audio streams.
     filters, inputs = [], []
     if burn_ass is not None and subtitle_path is not None:
@@ -263,7 +265,7 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
     # A zoom operation needs a fixed output geometry and frame rate. Normalize
     # every scene in that sequence to keep concat inputs compatible.
     dimensions = validate_format(preset,framing)
-    if dimensions is None and any(c.get("effect") == "zoom" for c in clips):
+    if dimensions is None and (dissolve or any(c.get("effect") == "zoom" for c in clips)):
         info = probe(source)
         dimensions = (max(2,info["width"]//2*2),max(2,info["height"]//2*2))
     for i, c in enumerate(clips):
@@ -276,9 +278,14 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
                 geometry = f"scale={w}:{h}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={w}:{h},fps=30"
         else:
             geometry = f"scale={dimensions[0]}:{dimensions[1]},fps=30" if dimensions else "scale=trunc(iw/2)*2:trunc(ih/2)*2"
-        effect = effect_filter(c.get("effect","none"), b-a, dimensions)
+        # A cross-dissolve extends each scene's picture into its source
+        # handles; audio keeps the exact edit points.
+        va = a-(boundaries[i-1] if dissolve and i>0 else 0)
+        vb = b+(boundaries[i] if dissolve and i<len(boundaries) else 0)
+        effect = effect_filter(c.get("effect","none"), vb-va, dimensions)
         effect += transitions.filter_for(i,c,boundaries,transition)
-        filters.append(f"[0:v:0]trim=start={a}:end={b},setpts=PTS-STARTPTS,{geometry},setsar=1{effect}[v{i}]")
+        if dissolve:effect += ",format=yuv420p,settb=AVTB"
+        filters.append(f"[0:v:0]trim=start={va}:end={vb},setpts=PTS-STARTPTS,{geometry},setsar=1{effect}[v{i}]")
         inputs.append(f"[v{i}]")
         if music_path is not None:
             duration = b-a
@@ -301,7 +308,19 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
         if not pip["enabled"]:raise ValueError("Picture-in-picture must be enabled")
     video_label = "[joined]" if has_layers or logo_path is not None or pip_path is not None or validated_video_tracks else "[v]"
     concat_audio_label="[basea]" if validated_tracks and segment_audio else "[a]"
-    filters.append("".join(inputs) + f"concat=n={len(clips)}:v=1:a={int(segment_audio)}" + video_label + (concat_audio_label if segment_audio else ""))
+    if dissolve:
+        joined="[v0]";elapsed=0
+        for i in range(1,len(clips)):
+            elapsed+=clips[i-1]["end"]-clips[i-1]["start"]
+            half=boundaries[i-1]
+            target=video_label if i==len(clips)-1 else f"[x{i}]"
+            if half:filters.append(f"{joined}[v{i}]xfade=transition=fade:duration={2*half:.6f}:offset={elapsed-half:.6f}{target}")
+            else:filters.append(f"{joined}[v{i}]concat=n=2:v=1:a=0,fps=30,settb=AVTB{target}")
+            joined=target
+        if segment_audio:
+            filters.append("".join(f"[a{i}]" for i in range(len(clips)))+f"concat=n={len(clips)}:v=0:a=1"+concat_audio_label)
+    else:
+        filters.append("".join(inputs) + f"concat=n={len(clips)}:v=1:a={int(segment_audio)}" + video_label + (concat_audio_label if segment_audio else ""))
     if validated_tracks:
         if not segment_audio:
             filters.append(f"anullsrc=channel_layout=stereo:sample_rate=48000,atrim=duration={total:.6f},asetpts=PTS-STARTPTS[basea]")

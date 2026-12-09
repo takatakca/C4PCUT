@@ -249,3 +249,6 @@
 
 ## Finalisation (2026-12-06)
 - PR #36 fusionnée par le propriétaire à cc362f3d ; CI main 47653832996 verte. Le blocage venait du garde-fou de session de l'agent, pas de GitHub (aucune protection de branche). Vérifié en réel sur cc362f3d : 91 tests Python, 21 tests Node, smoke Chromium complet (Chrome 158). Aucune instance LIVE : accès VPS/Coolify et approbation de production requis du propriétaire. Détails : docs/FINALISATION.md. — Taktak
+
+## Cross-dissolve (2026-12-09)
+- État revérifié : main cc362f3d, CI verte, PR #37 non fusionnée (incluse ici). Ajout du mode `dissolve` (transitions.py, engine.py via xfade et marges de source, UI, aperçu sans voile). Tests ajoutés : unité des marges, rendu FFmpeg réel (pixels, 60 images, chaîne mixte, carré + titre), rendu HTTP en file, UI Chrome. Local : 94 tests Python, 21 Node, smoke Chrome PASS. Vérifié aussi hors tests sur sources 25, 23,976, 30 et 60 i/s avec coupes irrégulières : durée identique à une image près. Analyse CapCut : docs/COMPETITOR_CAPCUT.md. CI exacte requise avant fusion. Aucun déploiement, achat ni envoi externe. — Taktak
