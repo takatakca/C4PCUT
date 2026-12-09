@@ -17,7 +17,7 @@ python3 -m unittest discover -s tests -v
 ```
 FFmpeg integration tests are skipped when binaries are missing.
 
-See [project status](docs/PROJECT_STATUS.md) and [worklog](WORKLOG.md).
+See [project status](docs/PROJECT_STATUS.md), [worklog](WORKLOG.md) and [finalisation status](docs/FINALISATION.md).
 
 Timeline enhancement: analysis also generates genuine scene thumbnails and source audio peak envelopes. Click the ruler to seek; undo/redo restores scene selection within the active session. Effects, captions and music tracks remain placeholders.
 
@@ -110,7 +110,9 @@ Developer engine increment: a bounded secondary MP4 can be normalized to silent 
 
 Picture-in-picture editor: one private silent secondary MP4 per project, corner/size, edited-time start, secondary source trim and duration. Saved revisions preserve the video; authenticated preview uses a local blob. Main export only; preview synchronization is approximate. Existing projects have no secondary video by default.
 
-Sequence transitions: hard cuts or dip through black/white between adjacent selected scenes, adjustable 0.2–2s, shortened automatically for short scenes. The effect preserves output duration and audio/subtitle timing, is saved with the project and supports undo/redo. Approximate browser preview; applies to base video, not overlay layers. No overlapping cross-dissolve yet.
+Sequence transitions: hard cuts or dip through black/white between adjacent selected scenes, adjustable 0.2–2s, shortened automatically for short scenes. The effect preserves output duration and audio/subtitle timing, is saved with the project and supports undo/redo. Approximate browser preview; applies to base video, not overlay layers.
+
+Cross-dissolve: a fourth transition mode blends the outgoing and incoming scenes over 0.2–2s on export. Output duration, audio and subtitle timing are unchanged: the overlap uses source handles (footage just after the outgoing cut and just before the incoming cut), so with back-to-back scenes the blend shows the neighbouring footage. A boundary without handles (scene ending at the source end, or starting at 0) stays a hard cut. Exports using a dissolve are normalized to 30 fps. Audio is not crossfaded. The program monitor shows hard cuts; the blend exists only in the exported file.
 
 Manual scene splitting: select a retained scene and move the source playhead inside its trim, then split. Each part must retain at least 0.1s; 60-scene limit. Existing selection/order and per-scene effects are remapped, captions and soundtrack stay source-anchored. The split starts a new undo history and is persisted when saving the project. Scene-based transitions/effects can restart at the newly created boundary.
 
