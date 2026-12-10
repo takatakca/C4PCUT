@@ -140,10 +140,10 @@ def run():
                     expect(page.get_by_role("dialog",name="Rendered MP4")).to_be_visible()
                     assert preview.evaluate("(v) => v.src") == page.locator("#download").evaluate("(a) => a.href")
                     preview.evaluate("(v) => v.play()")
-                    page.wait_for_function("document.getElementById('export-video').currentTime > 0.1")
+                    expect(preview).to_have_js_property("ended",True,timeout=15000)
                     page.keyboard.press("Escape")
                     expect(page.locator("#export-dialog")).not_to_be_visible()
-                    assert preview.get_attribute("src") is None
+                    expect(preview).to_have_js_property("networkState",0)
                     expect(page.locator("#usage-summary")).to_contain_text("0 s remaining")
                     with page.expect_download(timeout=15000) as info:
                         page.locator("#download").click()
