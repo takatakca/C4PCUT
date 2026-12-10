@@ -442,7 +442,27 @@ for(const kind of ["music","logo","pip"]){$("remove-"+kind).addEventListener("cl
 function resetMusic(){clearMonitorMusic();musicData=null;sourceBeats=null;musicName="";$("use-music").checked=false;$("music-gain").value=.35;$("source-gain").value=1;}
 function musicStatus(){const data=beatData();$("beat-info").textContent=data?data.beats.length+" detected onsets"+(data.estimated_bpm?" · ~"+data.estimated_bpm+" BPM estimate":""):"No beat analysis";}
 function snapshot(){return {clips:clips.map(c=>({...c})),current,selected:[...selected],order:selectedOrder(),edits:JSON.parse(JSON.stringify(edits)),cues:JSON.parse(JSON.stringify(cues)),titles:JSON.parse(JSON.stringify(titleItems)),transition:{...transitionSettings}};}
-function hideExports(){stopSequence();$("download").hidden=true;$("download-srt").hidden=true;}
+function clearExportLinks() {
+  $("download").hidden = true;
+  $("download-srt").hidden = true;
+  $("preview-export").hidden = true;
+  if ($("export-dialog").open) $("export-dialog").close();
+}
+function hideExports(){stopSequence();clearExportLinks();}
+
+$("preview-export").addEventListener("click", () => {
+  if ($("download").hidden) return;
+  stopSequence();
+  $("video").pause();
+  $("export-video").src = $("download").href;
+  $("export-dialog").showModal();
+});
+$("export-dialog").addEventListener("close", () => {
+  const player = $("export-video");
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
+});
 function edited(c){return edits[c.id]||c;}
 function remember(){history.push(snapshot());if(history.length>100)history.shift();future=[];}
 function installHistoryState(state,stack,other,previous){
@@ -692,6 +712,7 @@ $("render").addEventListener("click",()=>action(async()=>{
       $("render-progress").value=state.progress;$("render-status").textContent=state.status+" · "+state.progress+"%";
       if(state.status==="completed"){
         const result=state.result;step(4,true);log("MP4 export complete");$("download").href=result.url;$("download").hidden=false;
+        $("preview-export").hidden=false;
         if(result.captions_url){$("download-srt").href=result.captions_url;$("download-srt").hidden=false;}
         connect(4,$("download"));break;
       }
@@ -708,7 +729,7 @@ $("preview-effects").addEventListener("change",updateEffectPreview);
 $("undo").addEventListener("click",()=>restore(history,future));
 $("redo").addEventListener("click",()=>restore(future,history));
 document.addEventListener("keydown",event=>{
-  if(event.defaultPrevented||event.repeat||event.isComposing||busy||accountRefreshing||accountInvalid||!job)return;
+  if($("export-dialog").open||event.defaultPrevented||event.repeat||event.isComposing||busy||accountRefreshing||accountInvalid||!job)return;
   const target=event.target;
   if(target instanceof Element&&(target.closest("input,textarea,select,button,[contenteditable]:not([contenteditable='false']),[role='textbox']")||target.isContentEditable))return;
   const key=event.key.toLowerCase();
@@ -754,7 +775,7 @@ $("music-file").addEventListener("change",()=>{const file=$("music-file").files[
   const result=await request("/api/music/import/"+job.id,file,true);musicData=result;musicName=file.name;$("use-music").checked=true;await loadMonitorMusic();hideExports();drawTimeline();log(result.beats.length+" music onsets detected");
 });});
 $("use-music").addEventListener("change",()=>{hideExports();drawTimeline();});
-for(const id of ["music-gain","source-gain"])$(id).addEventListener("input",()=>{if(sequence){$("download").hidden=true;$("download-srt").hidden=true;syncMonitor();}else hideExports();});
+for(const id of ["music-gain","source-gain"])$(id).addEventListener("input",()=>{if(sequence){clearExportLinks();syncMonitor();}else hideExports();});
 $("detect-beats").addEventListener("click",()=>action(async()=>{
   log("Analyzing audio transients…");const use_music=$("use-music").checked;
   const result=await request("/api/music/analyze",{id:job.id,use_music});if(use_music)musicData=result;else sourceBeats=result;
