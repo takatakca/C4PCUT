@@ -89,3 +89,60 @@ class CrossDissolveTests(unittest.TestCase):
             self.assertAlmostEqual(meta["duration"],3.5,delta=.1);self.assertEqual((meta["width"],meta["height"]),(720,720));self.assertTrue(meta["audio"])
             r,g,b=pixel(mixed,2.4);self.assertGreater(b,180);self.assertLess(r,60)
             r,g,b=pixel(mixed,2.65);self.assertGreater(r,180);self.assertLess(b,60)
+
+class PerCutTransitionTests(unittest.TestCase):
+    def test_validation_and_per_boundary_resolution(self):
+        s=transitions.validate({"mode":"cut","seconds":.5,"cuts":{"2":{"mode":"dip_white","seconds":.4},"0":{"mode":"dissolve","seconds":.6}}})
+        self.assertEqual(list(s["cuts"]),["0","2"])
+        self.assertNotIn("cuts",transitions.validate({"mode":"cut","seconds":.5,"cuts":{}}))
+        for bad in ({"-1":{"mode":"cut","seconds":.5}},{"01":{"mode":"cut","seconds":.5}},{"a":{"mode":"cut","seconds":.5}},{"1":{"mode":"wipe","seconds":.5}},
+                    {"1":{"mode":"cut","seconds":9}},{"1":{"mode":"cut","seconds":.5,"cuts":{}}},{"1":None},[],"x",{str(i):{"mode":"cut","seconds":.5} for i in range(transitions.MAX_CUTS+1)}):
+            with self.assertRaises(ValueError,msg=bad):transitions.validate({"mode":"cut","seconds":.5,"cuts":bad})
+        with self.assertRaises(ValueError):transitions.validate({"mode":"cut","seconds":.5,"extra":1})
+        clips=[{"id":2,"start":2.5,"end":3.5},{"id":0,"start":.5,"end":1.5},{"id":1,"start":1.5,"end":2.5}]
+        per=transitions.per_boundary(clips,s)
+        self.assertEqual([p["mode"] for p in per],["dip_white","dissolve"])  # keyed by the outgoing scene, follows reordering
+        self.assertTrue(transitions.needs_source(clips,s))
+        with self.assertRaises(ValueError):transitions.halves(clips,s)
+        halves=transitions.halves(clips,s,4)
+        self.assertAlmostEqual(halves[0],.2);self.assertAlmostEqual(halves[1],.3)
+        self.assertEqual(transitions.dissolves(clips,halves,s),[False,True])
+        self.assertIn("fade=t=out:st=0.800000:d=0.200000:color=white",transitions.filter_for(0,clips[0],halves,s,clips))
+        self.assertEqual(transitions.filter_for(2,clips[2],halves,s,clips),"")
+        # A dip-out after a dissolve handle is delayed by that handle.
+        mixed=transitions.validate({"mode":"dip_black","seconds":.4,"cuts":{"2":{"mode":"dissolve","seconds":.6}}})
+        halves=transitions.halves(clips,mixed,4)
+        self.assertIn("fade=t=out:st=1.100000",transitions.filter_for(1,clips[1],halves,mixed,clips,.3))
+        self.assertFalse(transitions.needs_source(clips[1:],mixed))
+        segs=engine.segments(3,[1,2]);meta={"duration":3}
+        state=projects.validate_state({"name":"x","selected":[0,1,2],"transition":s},segs,meta,False)
+        self.assertEqual(state["transition"],s)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"FFmpeg required")
+    def test_real_render_mixes_dissolve_dip_and_cut_per_boundary(self):
+        with tempfile.TemporaryDirectory() as d:
+            src=Path(d)/"source.mp4"
+            engine.run(["ffmpeg","-v","error","-y","-f","lavfi","-i","color=red:s=160x120:r=30:d=2","-f","lavfi","-i","color=blue:s=160x120:r=30:d=2","-f","lavfi","-i","color=lime:s=160x120:r=30:d=2","-f","lavfi","-i","sine=frequency=440:duration=6",
+                        "-filter_complex","[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]","-map","[v]","-map","3:a","-c:v","libx264","-c:a","aac","-pix_fmt","yuv420p",str(src)])
+            def pixel(path,at):
+                return tuple(subprocess.run(["ffmpeg","-v","error","-ss",str(at),"-i",str(path),"-frames:v","1","-vf","scale=1:1","-f","rawvideo","-pix_fmt","rgb24","-"],check=True,capture_output=True).stdout[:3])
+            clips=[{"id":0,"start":.5,"end":1.5},{"id":1,"start":2.5,"end":3.5},{"id":2,"start":4.5,"end":5.5},{"id":3,"start":1.6,"end":1.9}]
+            out=Path(d)/"mixed.mp4"
+            setting={"mode":"cut","seconds":.5,"cuts":{"0":{"mode":"dissolve","seconds":.6},"1":{"mode":"dip_white","seconds":.6},"9":{"mode":"dip_black","seconds":2}}}
+            engine.render(src,out,clips,True,transition=setting)
+            meta=engine.probe(out)
+            self.assertAlmostEqual(meta["duration"],3.3,delta=.1);self.assertTrue(meta["audio"])
+            frames=int(subprocess.run(["ffprobe","-v","error","-count_frames","-select_streams","v:0","-show_entries","stream=nb_read_frames","-of","csv=p=0",str(out)],check=True,capture_output=True,text=True).stdout.strip())
+            self.assertEqual(frames,99)
+            r,g,b=pixel(out,.4);self.assertTrue(r>180 and b<60 and g<60,(r,g,b))
+            r,g,b=pixel(out,1.0);self.assertTrue(70<r<190 and 70<b<190 and g<60,(r,g,b))   # dissolve after scene 0
+            r,g,b=pixel(out,1.5);self.assertTrue(b>180 and r<60 and g<60,(r,g,b))
+            r,g,b=pixel(out,2.0);self.assertTrue(min(r,g,b)>150,(r,g,b))                   # dip to white after scene 1
+            r,g,b=pixel(out,2.5);self.assertTrue(g>180 and r<60 and b<60,(r,g,b))
+            r,g,b=pixel(out,2.93);self.assertTrue(g>180 and r<60 and b<60,(r,g,b))         # default hard cut after scene 2
+            r,g,b=pixel(out,3.1);self.assertTrue(r>180 and g<60 and b<60,(r,g,b))
+            # Reordering moves each transition with its outgoing scene.
+            swapped=Path(d)/"swapped.mp4"
+            engine.render(src,swapped,[clips[1],clips[0],clips[2]],True,transition=setting)
+            r,g,b=pixel(swapped,1.0);self.assertTrue(min(r,g,b)>150,(r,g,b))               # scene 1 now first: dip to white
+            r,g,b=pixel(swapped,2.0);self.assertTrue(r<190 and g>40 and r>40,(r,g,b))      # scene 0 then dissolves into scene 2

@@ -232,9 +232,9 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
     progress=progress or (lambda value: None)
     import transitions
     transition=transitions.validate(transition)
-    dissolve=transition["mode"]=="dissolve"
-    boundaries=transitions.halves(clips,transition,probe(source)["duration"] if dissolve else None)
-    dissolve=dissolve and any(boundaries)
+    boundaries=transitions.halves(clips,transition,probe(source)["duration"] if transitions.needs_source(clips,transition) else None)
+    blended=transitions.dissolves(clips,boundaries,transition)
+    dissolve=any(blended)
     # Normalize timestamps and concatenate independently trimmed video/audio streams.
     filters, inputs = [], []
     if burn_ass is not None and subtitle_path is not None:
@@ -280,10 +280,10 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
             geometry = f"scale={dimensions[0]}:{dimensions[1]},fps=30" if dimensions else "scale=trunc(iw/2)*2:trunc(ih/2)*2"
         # A cross-dissolve extends each scene's picture into its source
         # handles; audio keeps the exact edit points.
-        va = a-(boundaries[i-1] if dissolve and i>0 else 0)
-        vb = b+(boundaries[i] if dissolve and i<len(boundaries) else 0)
+        va = a-(boundaries[i-1] if i>0 and blended[i-1] else 0)
+        vb = b+(boundaries[i] if i<len(boundaries) and blended[i] else 0)
         effect = effect_filter(c.get("effect","none"), vb-va, dimensions)
-        effect += transitions.filter_for(i,c,boundaries,transition)
+        effect += transitions.filter_for(i,c,boundaries,transition,clips,a-va)
         if dissolve:effect += ",format=yuv420p,settb=AVTB"
         filters.append(f"[0:v:0]trim=start={va}:end={vb},setpts=PTS-STARTPTS,{geometry},setsar=1{effect}[v{i}]")
         inputs.append(f"[v{i}]")
@@ -314,7 +314,7 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
             elapsed+=clips[i-1]["end"]-clips[i-1]["start"]
             half=boundaries[i-1]
             target=video_label if i==len(clips)-1 else f"[x{i}]"
-            if half:filters.append(f"{joined}[v{i}]xfade=transition=fade:duration={2*half:.6f}:offset={elapsed-half:.6f}{target}")
+            if blended[i-1]:filters.append(f"{joined}[v{i}]xfade=transition=fade:duration={2*half:.6f}:offset={elapsed-half:.6f}{target}")
             else:filters.append(f"{joined}[v{i}]concat=n=2:v=1:a=0,fps=30,settb=AVTB{target}")
             joined=target
         if segment_audio:
