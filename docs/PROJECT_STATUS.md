@@ -204,3 +204,6 @@
 La CI 48319582103 a validé le commit 97031e89 de la PR nº 38, y compris Docker et Chromium. Sur ce commit, les 94 tests Python et les 21 tests Node ont réussi localement. Le serveur privé a récupéré le montage, la source et le MP4 après un redémarrage du processus. Les quatre formats QHD et 4K ont produit 60 images et une piste AAC sur une séquence de deux secondes. La cible VPS/Coolify reste à identifier et à vérifier avec Matt.
 
 La branche d’aperçu permet de lire le dernier MP4 rendu depuis l’éditeur. La lecture utilise l’export existant et reste disponible après épuisement du quota de rendu. Le moniteur de montage avant export conserve son aperçu approximatif.
+
+## Per-cut transitions
+- Each cut can override the default transition (keyed by the outgoing scene id); cut, dips and cross-dissolve mix in one export. Verified locally with real FFmpeg pixel/frame-count tests, queued HTTP render and a Chrome UI/persistence check. Join/split reset custom cuts. Exact CI pending. No audio crossfade; live monitor still shows hard cuts for dissolves. Worker isolation, live V1 billing and deployment remain outstanding. — Taktak
