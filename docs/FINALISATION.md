@@ -49,4 +49,17 @@ Règles respectées : aucun achat, aucun envoi externe, pas de WordPress, pas de
 - **Ordre de fusion pour Matt :** nº 38, puis nº 39, puis la PR des transitions par coupe (chaque PR est basée sur la précédente) ; fermer la nº 37. Fusionner seulement la dernière vers `main` après avoir changé sa base donne le même résultat.
 - **Toujours bloqué, côté propriétaire :** inchangé (sections 3 et 4). Aucune instance en ligne : il manque l'accès SSH au VPS ou à Coolify, ou l'exécution par Matt de `docs/DEPLOYMENT.md`. Aucun courriel envoyé (consigne du 2026-12-11).
 
+## 6. Mise à jour du 2026-12-11 (soir) — limites connues traitées
+
+Branche `feat/known-limits`, basée sur la PR nº 40. Aucune fusion vers `main`, aucun déploiement.
+
+- **Fondu audio (fait, vérifié) :** case « Crossfade audio on dissolves ». Sur les coupes en fondu enchaîné, le son se fond sur les mêmes marges que l'image (audio source et trame sonore). Désactivé par défaut. Test FFmpeg réel : niveaux sonores mesurés avant et après la coupe, durée et synchro inchangées, aucun effet sur les voiles et coupes franches.
+- **Fondu dans le moniteur (fait, vérifié, approximatif) :** pendant la lecture de séquence, une deuxième copie muette de la source est dessinée par-dessus la scène autour de chaque coupe en fondu, avec la même règle de marges que le rendu. Limites : peut démarrer en retard le temps que la deuxième couche se positionne, n'inclut pas les effets de scène, le fondu audio n'est pas pré-écouté. Résultat exact : « Preview rendered MP4 ».
+- **Isolation des processus de rendu (faite au niveau processus, vérifiée) :** `sandbox.py` confine tous les appels FFmpeg/ffprobe : environnement minimal (aucun secret du serveur transmis), pas d'entrée standard, limites de ressources (temps CPU, taille de fichier, fichiers ouverts), liste blanche de protocoles et de formats par entrée, et espace réseau vide quand le noyau l'autorise.
+- **Faille corrigée par cette isolation :** sur `main` et sur les PR nº 38 à 40, un fichier importé qui est en réalité un manifeste DASH fait émettre par le serveur une requête HTTP vers une adresse choisie par l'expéditeur (SSRF), dès l'import. La liste blanche de protocoles seule ne l'arrête pas ; la liste blanche de formats l'arrête. Tests : contrôle prouvant la requête sans protection, puis zéro requête via `engine.probe`, le rendu, l'analyse musicale et le point d'entrée HTTP `/api/import`. **À fusionner avant toute exposition du service.**
+- **Ce que l'isolation ne fait pas :** sous Docker par défaut, l'espace réseau vide n'est pas disponible (seccomp) ; les listes blanches et les limites s'appliquent quand même. Workers de rendu séparés, règles de sortie réseau du conteneur et quotas disque restent à faire avant un service public.
+- **Vérifié localement :** 105 tests Python, 23 tests Node, parcours Chrome complet avec l'isolation active.
+- **Ordre de fusion pour Matt :** 38 → 39 → 40 → PR de cette branche ; fermer la nº 37.
+- **Toujours bloqué, côté propriétaire :** fusion manuelle ; accès SSH au VPS ou à Coolify (aucune instance en ligne) ; approbation de production ; plans, quotas et prix ; modèles Whisper et Ollama.
+
 — Taktak

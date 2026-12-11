@@ -5,6 +5,7 @@ import re
 import subprocess
 import tempfile
 import time
+import sandbox
 from render_queue import Cancelled
 from pathlib import Path
 
@@ -13,7 +14,7 @@ MAX_CLIPS = 60
 MAX_BYTES = 250 * 1024 * 1024
 
 def run(args, timeout=180, cwd=None):
-    return subprocess.run(args, check=True, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+    return sandbox.run(args, timeout, cwd=cwd)
 
 def run_render(args, duration, cancel, progress, cwd=None, timeout=300):
     """Poll FFmpeg machine-readable timestamps, with cancellation and a hard deadline."""
@@ -22,9 +23,10 @@ def run_render(args, duration, cancel, progress, cwd=None, timeout=300):
     if cancel.is_set():
         raise Cancelled()
     args=args[:1]+["-progress","pipe:1","-nostats"]+args[1:]
+    command,confined=sandbox.wrap(args,timeout)
     with tempfile.TemporaryDirectory(prefix="c4pcut-progress-") as folder, tempfile.TemporaryFile() as errors:
         path=Path(folder)/"progress.log"
-        with path.open("wb") as events, path.open("rb") as reader, subprocess.Popen(args,stdout=events,stderr=errors,cwd=cwd) as process:
+        with path.open("wb") as events, path.open("rb") as reader, subprocess.Popen(command,stdout=events,stderr=errors,cwd=cwd,**confined) as process:
             started=time.monotonic()
             fragment=b""
             try:
@@ -436,10 +438,10 @@ def build_visuals(source, folder, clips, metadata):
     samples = array.array("h")
     rate = 8000
     if metadata["audio"]:
-        pcm = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "2",
-                              "-i", str(source), "-map", "0:a:0", "-vn", "-ac", "1",
-                              "-ar", str(rate), "-t", str(MAX_DURATION), "-f", "s16le", "-"],
-                             check=True, capture_output=True, timeout=90).stdout
+        pcm = sandbox.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "2",
+                           "-i", str(source), "-map", "0:a:0", "-vn", "-ac", "1",
+                           "-ar", str(rate), "-t", str(MAX_DURATION), "-f", "s16le", "-"],
+                          90, text=False).stdout
         samples.frombytes(pcm)
         if sys.byteorder != "little":
             samples.byteswap()
