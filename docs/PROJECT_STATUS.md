@@ -207,3 +207,6 @@ La branche d’aperçu permet de lire le dernier MP4 rendu depuis l’éditeur. 
 
 ## Per-cut transitions
 - Each cut can override the default transition (keyed by the outgoing scene id); cut, dips and cross-dissolve mix in one export. Verified locally with real FFmpeg pixel/frame-count tests, queued HTTP render and a Chrome UI/persistence check. Join/split reset custom cuts. Exact CI pending. No audio crossfade; live monitor still shows hard cuts for dissolves. Worker isolation, live V1 billing and deployment remain outstanding. — Taktak
+
+## Audio crossfade, monitor dissolve preview, media process confinement
+- Optional audio crossfade on cross-dissolved cuts (export only). Approximate monitor dissolve layer during sequence playback. `sandbox.py` confines every FFmpeg/ffprobe child (minimal env, rlimits, protocol and demuxer whitelists, empty network namespace when available) and closes an import-time SSRF through DASH manifests. Verified locally with real FFmpeg level measurements, a control-then-blocked outbound request test including `/api/import`, and the Chrome flow. Exact CI pending. Not done: separate render workers, container egress rules, disk quotas, exact live preview, live V1 billing, deployment. — Taktak
