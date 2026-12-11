@@ -235,6 +235,7 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
     boundaries=transitions.halves(clips,transition,probe(source)["duration"] if transitions.needs_source(clips,transition) else None)
     blended=transitions.dissolves(clips,boundaries,transition)
     dissolve=any(blended)
+    audio_crossfade=dissolve and transition.get("audio_crossfade",False) and (audio or music_path is not None)
     # Normalize timestamps and concatenate independently trimmed video/audio streams.
     filters, inputs = [], []
     if burn_ass is not None and subtitle_path is not None:
@@ -287,19 +288,22 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
         if dissolve:effect += ",format=yuv420p,settb=AVTB"
         filters.append(f"[0:v:0]trim=start={va}:end={vb},setpts=PTS-STARTPTS,{geometry},setsar=1{effect}[v{i}]")
         inputs.append(f"[v{i}]")
+        # With audio crossfade enabled, sound follows the picture handles.
+        aa,ab = (va,vb) if audio_crossfade else (a,b)
         if music_path is not None:
             duration = b-a
             # Music is anchored to source time; excluded footage removes
             # the corresponding music interval. Pad short tracks with silence.
-            filters.append(f"[{music_index}:a:0]apad=whole_dur={b},atrim=start={a}:end={b},asetpts=PTS-STARTPTS,volume={music_gain}[m{i}]")
+            filters.append(f"[{music_index}:a:0]apad=whole_dur={ab},atrim=start={aa}:end={ab},asetpts=PTS-STARTPTS,volume={music_gain}[m{i}]")
             if audio:
-                filters.append(f"[0:a:0]apad=whole_dur={b},atrim=start={a}:end={b},asetpts=PTS-STARTPTS,volume={source_gain}[s{i}]")
+                filters.append(f"[0:a:0]apad=whole_dur={ab},atrim=start={aa}:end={ab},asetpts=PTS-STARTPTS,volume={source_gain}[s{i}]")
                 filters.append(f"[s{i}][m{i}]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=.95:latency=1[a{i}]")
             else:
                 filters.append(f"[m{i}]anull[a{i}]")
             inputs.append(f"[a{i}]")
         elif audio:
-            filters.append(f"[0:a:0]atrim=start={a}:end={b},asetpts=PTS-STARTPTS,volume={source_gain}[a{i}]")
+            pad=f"apad=whole_dur={ab}," if audio_crossfade else ""
+            filters.append(f"[0:a:0]{pad}atrim=start={aa}:end={ab},asetpts=PTS-STARTPTS,volume={source_gain}[a{i}]")
             inputs.append(f"[a{i}]")
     has_layers=burn_ass is not None or title_ass is not None
     if pip_path is not None:
@@ -317,7 +321,14 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
             if blended[i-1]:filters.append(f"{joined}[v{i}]xfade=transition=fade:duration={2*half:.6f}:offset={elapsed-half:.6f}{target}")
             else:filters.append(f"{joined}[v{i}]concat=n=2:v=1:a=0,fps=30,settb=AVTB{target}")
             joined=target
-        if segment_audio:
+        if segment_audio and audio_crossfade:
+            joined="[a0]"
+            for i in range(1,len(clips)):
+                target=concat_audio_label if i==len(clips)-1 else f"[xa{i}]"
+                if blended[i-1]:filters.append(f"{joined}[a{i}]acrossfade=d={2*boundaries[i-1]:.6f}:c1=tri:c2=tri{target}")
+                else:filters.append(f"{joined}[a{i}]concat=n=2:v=0:a=1{target}")
+                joined=target
+        elif segment_audio:
             filters.append("".join(f"[a{i}]" for i in range(len(clips)))+f"concat=n={len(clips)}:v=0:a=1"+concat_audio_label)
     else:
         filters.append("".join(inputs) + f"concat=n={len(clips)}:v=1:a={int(segment_audio)}" + video_label + (concat_audio_label if segment_audio else ""))
