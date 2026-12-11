@@ -45,6 +45,7 @@ Règles respectées : aucun achat, aucun envoi externe, pas de WordPress, pas de
 
 - **État revérifié :** `main` toujours à cc362f3d. PR nº 37, 38 et 39 ouvertes, aucune fusionnée. La nº 39 (aperçu du MP4 rendu, autre fil, 2026-12-10) est basée sur la nº 38 ; CI 48663358853 verte. Revérifiée ici sur e982bb1d : 94 tests Python, 21 tests Node, parcours Chrome complet.
 - **Fait et vérifié en exécution réelle (branche `feat/per-cut-transitions`, basée sur la nº 39) :** transition réglable coupe par coupe. Rendu FFmpeg réel mélangeant fondu enchaîné, voile blanc et coupe franche dans un même export (pixels vérifiés à chaque coupe, 99 images exactes), suivi de la scène sortante après réordonnancement, rendu HTTP via la file, parcours Chrome (réglage, annuler/rétablir, sauvegarde, réouverture, remise au défaut). Suite locale : 96 tests Python, 22 tests Node.
+- **CI :** PR nº 40 (transitions par coupe), run 48727906526 vert sur fd742349.
 - **Ordre de fusion pour Matt :** nº 38, puis nº 39, puis la PR des transitions par coupe (chaque PR est basée sur la précédente) ; fermer la nº 37. Fusionner seulement la dernière vers `main` après avoir changé sa base donne le même résultat.
 - **Toujours bloqué, côté propriétaire :** inchangé (sections 3 et 4). Aucune instance en ligne : il manque l'accès SSH au VPS ou à Coolify, ou l'exécution par Matt de `docs/DEPLOYMENT.md`. Aucun courriel envoyé (consigne du 2026-12-11).
 
