@@ -52,9 +52,26 @@ $("video").addEventListener("waiting",()=>{pauseMonitor();pauseAudioTrackPlayers
 $("video").addEventListener("ratechange",()=>{syncMonitor(true);if(sequence){syncAudioTrackPlayers(currentSequenceOutput(),true);syncVideoTrackPlayers(currentSequenceOutput(),true);}});
 $("video").addEventListener("volumechange",()=>{if(sequence){$("monitor-audio").muted=$("video").muted;syncAudioTrackPlayers(currentSequenceOutput(),true);}});
 let sceneOrder=[],titleItems=[],logoURL=null,transitionSettings={mode:"cut",seconds:.5};
-function setTransition(value){transitionSettings=value||{mode:"cut",seconds:.5};$("transition-mode").value=transitionSettings.mode;$("transition-seconds").value=transitionSettings.seconds;$("transition-label").textContent=transitionSettings.mode==="cut"?"Hard cuts · timing unchanged":transitionSettings.mode==="dissolve"?"cross-dissolve · "+transitionSettings.seconds+"s · timing unchanged · blended on export, monitor shows cuts":transitionSettings.mode.replace("_"," ")+" · "+transitionSettings.seconds+"s · timing unchanged";}
-function updateTransition(time){const el=$("transition-overlay"),opacity=sequence?SequencePreview.transitionAt(sequence.plan,time,transitionSettings):0;el.hidden=opacity<=0;el.style.opacity=String(opacity);el.style.background=transitionSettings.mode==="dip_white"?"#fff":"#000";}
-$("apply-transition").addEventListener("click",()=>{if(busy||selected.size<2)return;const mode=$("transition-mode").value,seconds=$("transition-seconds").valueAsNumber;if(!["cut","dip_black","dip_white","dissolve"].includes(mode)||!Number.isFinite(seconds)||seconds<.2||seconds>2){log("Transition duration must be 0.2–2 seconds",true);return;}remember();setTransition({mode,seconds});hideExports();drawTimeline();log("Applied sequence transition");});
+function describeTransition(t){return t.mode==="cut"?"hard cut":t.mode==="dissolve"?"cross-dissolve · "+t.seconds+"s":t.mode.replace("_"," ")+" · "+t.seconds+"s";}
+function customCuts(){return Object.keys(transitionSettings.cuts||{}).length;}
+function hasDissolve(){return transitionSettings.mode==="dissolve"||Object.values(transitionSettings.cuts||{}).some(c=>c.mode==="dissolve");}
+/* Fills the cut picker from the current output order; a cut is named by the scene it follows. */
+function refreshTransitionCuts(){
+  const picker=$("transition-cut"),keep=picker.value,order=typeof selectedOrder==="function"&&clips?selectedOrder():[];
+  const all=document.createElement("option");all.value="";all.textContent="All cuts (default)";picker.replaceChildren(all);
+  order.slice(0,-1).forEach((id,i)=>{const o=document.createElement("option");o.value=String(id);o.textContent="After scene "+(id+1)+" → scene "+(order[i+1]+1)+((transitionSettings.cuts||{})[id]?" · custom":"");picker.append(o);});
+  picker.value=[...picker.options].some(o=>o.value===keep)?keep:"";
+  const shown=picker.value===""?transitionSettings:SequencePreview.cutSetting(transitionSettings,picker.value);
+  $("transition-mode").value=shown.mode;$("transition-seconds").value=shown.seconds;
+  const n=customCuts();
+  $("transition-label").textContent=(transitionSettings.mode==="cut"&&!n?"Hard cuts":"Default: "+describeTransition(transitionSettings)+(n?" · "+n+" custom cut"+(n>1?"s":""):""))+" · timing unchanged"+(hasDissolve()?" · blended on export, monitor shows cuts":"");
+}
+function setTransition(value){transitionSettings=value?JSON.parse(JSON.stringify(value)):{mode:"cut",seconds:.5};refreshTransitionCuts();}
+function updateTransition(time){const el=$("transition-overlay"),state=sequence?SequencePreview.transitionState(sequence.plan,time,transitionSettings):{opacity:0,mode:"cut"};el.hidden=state.opacity<=0;el.style.opacity=String(state.opacity);el.style.background=state.mode==="dip_white"?"#fff":"#000";}
+$("transition-cut").addEventListener("change",refreshTransitionCuts);
+$("apply-transition").addEventListener("click",()=>{if(busy||selected.size<2)return;const mode=$("transition-mode").value,seconds=$("transition-seconds").valueAsNumber,cut=$("transition-cut").value;if(!["cut","dip_black","dip_white","dissolve"].includes(mode)||!Number.isFinite(seconds)||seconds<.2||seconds>2){log("Transition duration must be 0.2–2 seconds",true);return;}remember();const cuts={...(transitionSettings.cuts||{})};let next;if(cut===""){next={mode,seconds};}else{cuts[cut]={mode,seconds};next={mode:transitionSettings.mode,seconds:transitionSettings.seconds};}if(Object.keys(cuts).length)next.cuts=cuts;setTransition(next);hideExports();drawTimeline();log(cut===""?"Applied default transition to all cuts without a custom setting":"Applied transition to the cut after scene "+(Number(cut)+1));});
+$("clear-cut-transition").addEventListener("click",()=>{if(busy||!customCuts())return;const cut=$("transition-cut").value,cuts={...transitionSettings.cuts};if(cut!==""&&!cuts[cut]){log("This cut already uses the default transition");return;}remember();if(cut==="")for(const k of Object.keys(cuts))delete cuts[k];else delete cuts[cut];const next={mode:transitionSettings.mode,seconds:transitionSettings.seconds};if(Object.keys(cuts).length)next.cuts=cuts;setTransition(next);hideExports();drawTimeline();log(cut===""?"All custom cuts reset to the default transition":"Cut after scene "+(Number(cut)+1)+" reset to the default transition");});
+function dropCustomCuts(){if(customCuts())setTransition({mode:transitionSettings.mode,seconds:transitionSettings.seconds});}
 function logoSettings(){
   const num=id=>$(id).valueAsNumber;
   return {enabled:!!logoURL&&$("use-logo").checked,position:$("logo-position").value,size:num("logo-size"),opacity:num("logo-opacity")/100,start:num("logo-in"),end:$("logo-out").value===""?null:num("logo-out")};
@@ -138,7 +155,7 @@ function moveScene(from,to){
   log("Scene "+(from+1)+" moved to position "+(j+1));
 }
 function drawSceneOrder(){
-  const list=$("scene-order"),order=selectedOrder();list.replaceChildren();
+  const list=$("scene-order"),order=selectedOrder();list.replaceChildren();refreshTransitionCuts();
   if(!order.length){list.textContent="Select scenes to arrange the edited sequence.";return;}
   order.forEach((id,i)=>{
     const card=document.createElement("div");card.className="order-card";card.draggable=!busy;card.dataset.scene=String(id);
@@ -441,7 +458,7 @@ for(const kind of ["music","logo","pip"]){$("remove-"+kind).addEventListener("cl
 });}
 function resetMusic(){clearMonitorMusic();musicData=null;sourceBeats=null;musicName="";$("use-music").checked=false;$("music-gain").value=.35;$("source-gain").value=1;}
 function musicStatus(){const data=beatData();$("beat-info").textContent=data?data.beats.length+" detected onsets"+(data.estimated_bpm?" · ~"+data.estimated_bpm+" BPM estimate":""):"No beat analysis";}
-function snapshot(){return {clips:clips.map(c=>({...c})),current,selected:[...selected],order:selectedOrder(),edits:JSON.parse(JSON.stringify(edits)),cues:JSON.parse(JSON.stringify(cues)),titles:JSON.parse(JSON.stringify(titleItems)),transition:{...transitionSettings}};}
+function snapshot(){return {clips:clips.map(c=>({...c})),current,selected:[...selected],order:selectedOrder(),edits:JSON.parse(JSON.stringify(edits)),cues:JSON.parse(JSON.stringify(cues)),titles:JSON.parse(JSON.stringify(titleItems)),transition:JSON.parse(JSON.stringify(transitionSettings))};}
 function clearExportLinks() {
   $("download").hidden = true;
   $("download-srt").hidden = true;
@@ -533,7 +550,7 @@ function updateButtons() {
   $("split-scene").disabled=busy||!job||!selected.has(current)||clips.length>=60;
   $("join-scenes").disabled=busy||!job||!canJoinScenes();
   $("render").disabled = busy || !selected.size;
-  for(const id of ["transition-mode","transition-seconds","apply-transition"])$(id).disabled=busy||selected.size<2;
+  for(const id of ["transition-cut","transition-mode","transition-seconds","apply-transition"])$(id).disabled=busy||selected.size<2;$("clear-cut-transition").disabled=busy||!customCuts();
   $("add-title").disabled=busy||!job||!selected.size||titleItems.length>=12;
   $("pip-file").disabled=busy||!job;for(const id of ["use-pip","pip-position","pip-size","pip-start","pip-in","pip-length"])$(id).disabled=busy||!pipMeta;
   $("logo-file").disabled=busy||!job;$("use-logo").disabled=busy||!logoURL;$("logo-position").disabled=busy||!logoURL;for(const id of ["logo-size","logo-opacity","logo-in","logo-out"])$(id).disabled=busy||!logoURL;
@@ -653,7 +670,7 @@ $("join-scenes").addEventListener("click",()=>{
     const previous=snapshot();
     const result=await request("/api/scenes/join",{id:job.id,selected:[...selected],order:selectedOrder(),edits,scene:current});
     history.push(previous);if(history.length>100)history.shift();future=[];
-    clips=result.clips;selected=new Set(result.selected);sceneOrder=result.order;edits=result.edits;current=result.current;
+    clips=result.clips;selected=new Set(result.selected);sceneOrder=result.order;edits=result.edits;current=result.current;dropCustomCuts();
     visuals.clear();clearDirector();clearClipper();hideExports();refreshInspector();drawTimeline();
     try{const v=await request("/api/visuals",{id:job.id});visuals=new Map(v.visuals.map(x=>[x.id,x]));}catch(e){log("Join succeeded; visual extraction failed: "+e.message,true);}
     drawTimeline();log("Scenes joined · "+clips.length+" source scenes · save project to retain changes");
@@ -669,7 +686,7 @@ $("split-scene").addEventListener("click",()=>{
     const previous=snapshot();
     const result=await request("/api/scenes/split",{id:job.id,selected:[...selected],order:selectedOrder(),edits,scene,at});
     history.push(previous);if(history.length>100)history.shift();future=[];
-    clips=result.clips;selected=new Set(result.selected);sceneOrder=result.order;edits=result.edits;current=result.current;
+    clips=result.clips;selected=new Set(result.selected);sceneOrder=result.order;edits=result.edits;current=result.current;dropCustomCuts();
     visuals.clear();clearDirector();clearClipper();hideExports();refreshInspector();drawTimeline();
     try{const v=await request("/api/visuals",{id:job.id});visuals=new Map(v.visuals.map(x=>[x.id,x]));}
     catch(e){log("Split saved in editor; visual extraction failed: "+e.message,true);}

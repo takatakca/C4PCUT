@@ -22,7 +22,7 @@ CapCut (ByteDance) est la référence choisie par le propriétaire pour C4PCUT (
 |---|---|---|
 | Plateformes | Mobile, bureau, web, projets dans le nuage | Web seulement, auto-hébergé, aucune instance en ligne |
 | Multipiste | Pistes vidéo/audio libres | 1 piste vidéo de base + 4 overlays vidéo + PiP + logo + 4 pistes audio (testé) |
-| Transitions | Grande bibliothèque, par coupe | 4 modes globaux : coupe, fondu au noir, au blanc, fondu enchaîné (testé) |
+| Transitions | Grande bibliothèque, par coupe | 4 modes (coupe, fondu au noir, au blanc, fondu enchaîné), réglables par coupe depuis le 2026-12-11 (testé) |
 | Sous-titres | Automatiques (Pro), styles animés | Import SRT, incrustation 3 styles (testé) ; Whisper local optionnel, **jamais vérifié avec un vrai modèle** |
 | IA | Avatars, génération image/vidéo, suivi, détourage | Plan de montage par préréglages ou Ollama local (**inférence réelle non vérifiée**), clipper heuristique ; aucune IA générative |
 | Modèles, stock, effets | Très large catalogue, lié à TikTok | Aucun catalogue ; 5 effets, 3 styles de titres |
@@ -35,6 +35,6 @@ CapCut (ByteDance) est la référence choisie par le propriétaire pour C4PCUT (
 - **Où C4PCUT ne peut pas rivaliser à court terme :** applications mobiles, catalogue de modèles/effets/musique, IA générative. Ce sont des investissements de contenu et d'infrastructure, pas des fonctionnalités ponctuelles.
 - **Angles réalistes :** (1) confidentialité et hébergement au Québec/Canada, données chez le propriétaire ; (2) intégration à TAKATAK Studio (identité, plans, pack créatif) ; (3) sous-titres automatiques inclus dès un palier bas, puisque CapCut les a déplacés vers Pro — à condition de provisionner et valider Whisper ; (4) prix prévisible sans système de crédits IA.
 - **Risque de la politique « même prix que CapCut » :** à prix égal, l'offre de C4PCUT est aujourd'hui nettement plus réduite. Décision commerciale du propriétaire ; aucune valeur n'est modifiée ici.
-- **Écarts fonctionnels les plus visibles pour un utilisateur venant de CapCut :** transitions par coupe (au lieu d'un réglage global), aperçu fidèle du rendu dans le moniteur, sous-titres automatiques réellement opérationnels.
+- **Écarts fonctionnels les plus visibles pour un utilisateur venant de CapCut :** sous-titres automatiques réellement opérationnels, bibliothèque de transitions et d'effets. Depuis l'analyse initiale : transitions par coupe ajoutées (branche `feat/per-cut-transitions`) et lecture du MP4 rendu dans l'éditeur (PR nº 39) ; le moniteur en direct montre toujours des coupes franches pour un fondu enchaîné.
 
 — Taktak

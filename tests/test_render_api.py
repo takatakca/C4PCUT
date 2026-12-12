@@ -125,7 +125,8 @@ class RenderAPITests(unittest.TestCase):
             try:
                 with patch.object(server,"RENDERS",q):
                     self.assertEqual(request("/api/render",{"id":ident,"clips":[0,1],"quality":"compact","transition":{"mode":"wipe","seconds":.6}})[0],400)
-                    code,data=request("/api/render",{"id":ident,"clips":[0,1],"quality":"compact","transition":{"mode":"dissolve","seconds":.6}})
+                    self.assertEqual(request("/api/render",{"id":ident,"clips":[0,1],"quality":"compact","transition":{"mode":"cut","seconds":.5,"cuts":{"x":{"mode":"dissolve","seconds":.6}}}})[0],400)
+                    code,data=request("/api/render",{"id":ident,"clips":[0,1],"quality":"compact","transition":{"mode":"cut","seconds":.5,"cuts":{"0":{"mode":"dissolve","seconds":.6}}}})
                     self.assertEqual(code,202,data)
                     task=json.loads(data)["render_id"];deadline=time.monotonic()+20
                     while True:
