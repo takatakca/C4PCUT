@@ -63,3 +63,9 @@ Branche `feat/known-limits`, basée sur la PR nº 40. Aucune fusion vers `main`,
 - **Toujours bloqué, côté propriétaire :** fusion manuelle ; accès SSH au VPS ou à Coolify (aucune instance en ligne) ; approbation de production ; plans, quotas et prix ; modèles Whisper et Ollama.
 
 — Taktak
+
+## 7. Reprise de la file privée — 11 décembre 2026
+
+La branche `feat/private-render-recovery` part de la nº 41. Sur stockage persistant, les rendus en attente reprennent avec leurs réglages validés et leur réservation initiale. Un encodage interrompu reste comptabilisé. La file privée utilise le registre local existant, avec une instance par répertoire de données. L’export du projet reste accessible par « Last MP4 ». La vérification automatisée du parcours propriétaire figure dans `tests/test_private_release.py`.
+
+La session annoncée sur la nº 41 traite les quotas disque et les règles réseau. Réconcilier les branches après revue. Le déploiement sur le VPS, la configuration de production et la fusion relèvent de Matt. Les résultats locaux et ceux de GitHub Actions couvrent les environnements de test. La certification LIVE exige encore une vérification sur l’instance privée autorisée.
