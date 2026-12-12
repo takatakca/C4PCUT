@@ -567,32 +567,16 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid clip index")
                 candidate = job["clip_candidates"][index]
                 selected = clipper.ranges(candidate, job["clip_scenes"])
-                cues = captions.validate(payload.get("cues", []), job["metadata"]["duration"])
-                mapped = captions.remap(cues, selected)
-                caption_mode = captions.validate_mode(payload.get("caption_mode", "soft"))
-                use_music = payload.get("use_music", False)
-                if type(use_music) is not bool:
-                    raise ValueError("Invalid music selection")
-                music_path = job["folder"] / "music.wav" if use_music else None
-                if music_path is not None and not music_path.is_file():
-                    raise ValueError("Import music first")
-                music_gain = music.validate_gain(payload.get("music_gain", .35))
-                source_gain = music.validate_gain(payload.get("source_gain", 1))
-                preset,framing,quality=payload.get("preset","original"),payload.get("framing","fit"),payload.get("quality","standard")
-                duration=sum(c["end"]-c["start"] for c in selected)
-                engine.validate_render_budget(preset,framing,duration,quality)
-                if self.policy:
-                    self.policy.render(preset,framing,quality,duration,job["metadata"],caption_mode,use_music)
-                ledger=self.ledger
-                usage_id=ledger.reserve(job_id,"clipper",duration,self.request_limit) if ledger else None
+                render = main_render.MainRender.for_clip(job, selected, payload, self.policy)
+                ledger = self.ledger
+                usage_id = ledger.reserve(job_id, "clipper", render.duration, self.request_limit) if ledger else None
                 outcome="failed"
                 folder = job["folder"] / "clips"
                 temp, subtitle = folder / "pending.mp4", folder / "pending.srt"
                 try:
-                    if mapped:
-                        subtitle.write_text(captions.to_srt(mapped),encoding="utf-8")
-                    burn = captions.to_ass(mapped,caption_mode) if mapped and caption_mode != "soft" else None
-                    engine.render(source,temp,selected,job["metadata"]["audio"],subtitle if mapped and caption_mode=="soft" else None,music_path,music_gain,source_gain,burn_ass=burn, preset=payload.get('preset','original'), framing=payload.get('framing','fit'), quality=payload.get('quality','standard'))
+                    temp.unlink(missing_ok=True)
+                    subtitle.unlink(missing_ok=True)
+                    render.write_output(temp, subtitle, threading.Event(), lambda _: None)
                     temp.replace(folder / f"{index}.mp4")
                     outcome="completed"
                 finally:

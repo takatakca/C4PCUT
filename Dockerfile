@@ -1,6 +1,7 @@
 FROM python:3.11-slim-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core && rm -rf /var/lib/apt/lists/* && useradd --system --uid 10001 --create-home editor
 RUN mkdir /data && chown 10001:10001 /data
+RUN install -d -m 0700 -o 10001 -g 10001 /run/c4pcut-worker
 WORKDIR /app
 COPY --chown=10001:10001 *.py ./
 COPY --chown=10001:10001 web ./web

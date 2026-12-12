@@ -31,6 +31,14 @@ jobs:
           exit 1
       - if: always()
         run: docker compose down
+      - name: Test isolated worker over a fresh private socket volume
+        env:
+          COMPOSE_FILE: compose.yaml:compose.worker.yaml
+          COMPOSE_PROJECT_NAME: c4pcut-worker-ci
+        run: |
+          trap 'docker compose down' EXIT
+          docker compose build
+          docker compose run --rm -T c4pcut python - < integration/worker_smoke.py
 
   browser:
     runs-on: ubuntu-24.04

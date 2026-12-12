@@ -38,3 +38,16 @@ CapCut (ByteDance) est la référence choisie par le propriétaire pour C4PCUT (
 - **Écarts fonctionnels les plus visibles pour un utilisateur venant de CapCut :** sous-titres automatiques réellement opérationnels, bibliothèque de transitions et d'effets. Depuis l'analyse initiale : transitions par coupe ajoutées (branche `feat/per-cut-transitions`) et lecture du MP4 rendu dans l'éditeur (PR nº 39) ; fondu audio optionnel et aperçu approximatif du fondu dans le moniteur ajoutés le 2026-12-11 (branche `feat/known-limits`).
 
 — Taktak
+
+## Vérifications du 12 décembre 2026
+
+La [fiche canadienne de CapCut sur l’App Store](https://apps.apple.com/ca/app/capcut-video-photo-editor/id1500855883?platform=ipad) affiche les abonnements mensuels nommés Standard à 13,49 $ CA et Pro à 27,99 $ CA. Les deux montants correspondent au catalogue inactif de C4PCUT. Une autre entrée mensuelle à 9,99 $ n’identifie aucun palier. Les achats intégrés affichés ne permettent pas de conclure sur les montants annuels canadiens ni sur Ultra. [CapCut indique que le prix final dépend de la région, du canal et des taxes](https://www.capcut.com/help/price-after-adjustment). Les valeurs annuelles, plafonds et droits commerciaux attendent la décision de Matt. Aucun changement au catalogue ni à la facturation.
+
+Les quatre formats haute résolution de C4PCUT ont été vérifiés sur un processus d’encodage séparé avec une vidéo synthétique d’une seconde, 160 × 120 pixels et une tonalité à 440 Hz. Chaque résultat a fourni 30 images H.264 décodées et une piste AAC audible. Les durées comprennent le lancement, le transfert et la vérification initiale. Le pic mémoire concerne un processus enfant. Ces essais très courts ne prédisent pas le débit du VPS.
+
+| Format | Dimensions | Durée mesurée | Pic mémoire |
+|---|---|---|---|
+| QHD paysage | 2560 × 1440 | 2,14 s | 406 Mio |
+| QHD portrait | 1440 × 2560 | 1,35 s | 422 Mio |
+| 4K paysage | 3840 × 2160 | 2,90 s | 865 Mio |
+| 4K portrait | 2160 × 3840 | 4,62 s | 895 Mio |
