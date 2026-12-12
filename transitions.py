@@ -27,12 +27,16 @@ def _one(value,keys):
 
 def validate(value):
     if value is None:return {"mode":"cut","seconds":.5}
-    result=_one(value,{"mode","seconds","cuts"})
+    result=_one(value,{"mode","seconds","cuts","audio_crossfade"})
+    crossfade=value.get("audio_crossfade",False)
+    if type(crossfade) is not bool:raise ValueError("Invalid transition")
     cuts=value.get("cuts")
     if cuts is not None:
         if not isinstance(cuts,dict) or len(cuts)>MAX_CUTS or not all(isinstance(k,str) and CUT_ID.match(k) for k in cuts):
             raise ValueError("Invalid transition")
         if cuts:result["cuts"]={k:_one(cuts[k],{"mode","seconds"}) for k in sorted(cuts,key=int)}
+    # Optional: cross-dissolved cuts also crossfade the sound over the same handles.
+    if crossfade:result["audio_crossfade"]=True
     return result
 
 def per_boundary(clips,settings):

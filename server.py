@@ -695,6 +695,12 @@ if __name__ == "__main__":
                 server.ledger=None if config else usage.Ledger(storage,limit)
             except ValueError as exc:
                 raise SystemExit(str(exc)) from exc
+            try:
+                import sandbox
+                sandbox.limits(1);sandbox.network_isolated()
+            except (ValueError,RuntimeError) as exc:
+                raise SystemExit(str(exc)) from exc
+            print("C4PCUT media sandbox: "+json.dumps({k:v for k,v in sandbox.status().items() if k!="formats"}), flush=True)
             print("C4PCUT: http://" + HOST, flush=True)
             try:
                 server.serve_forever()

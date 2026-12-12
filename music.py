@@ -5,6 +5,7 @@ import statistics
 import subprocess
 import sys
 import engine
+import sandbox
 
 MAX_MUSIC_BYTES = 64 * 1024 * 1024
 
@@ -17,9 +18,9 @@ def normalize(source, target, duration):
 
 def analyze(source, duration):
     rate = 8000
-    pcm = subprocess.run(["ffmpeg","-nostdin","-v","error","-threads","2","-i",str(source),
-                          "-map","0:a:0","-vn","-t",str(duration),"-ar",str(rate),
-                          "-ac","1","-f","s16le","-"], check=True,capture_output=True,timeout=90).stdout
+    pcm = sandbox.run(["ffmpeg","-nostdin","-v","error","-threads","2","-i",str(source),
+                       "-map","0:a:0","-vn","-t",str(duration),"-ar",str(rate),
+                       "-ac","1","-f","s16le","-"], 90, text=False).stdout
     samples = array.array("h")
     samples.frombytes(pcm)
     if sys.byteorder != "little":

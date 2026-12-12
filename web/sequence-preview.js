@@ -48,5 +48,28 @@ const SequencePreview=(()=>{
     return {opacity:0,mode:"cut"};
   }
   function transitionAt(plan,time,settings){return transitionState(plan,time,settings).opacity;}
-  return Object.freeze({build,position,locate,ordered,transitionAt,transitionState,cutSetting});
+  /* Same handle rule as the renderer: footage after the outgoing cut and before the incoming cut. */
+  function dissolveHalf(a,b,cut,sourceDuration){
+    if(!cut||cut.mode!=="dissolve"||!Number.isFinite(sourceDuration)||sourceDuration<=0)return 0;
+    let half=Math.min(cut.seconds/2,a.duration/3,b.duration/3,Math.max(0,sourceDuration-a.end),Math.max(0,b.start));
+    half=Math.floor(half*30+1e-9)/30;
+    return half>=1/30?half:0;
+  }
+  /* Second layer to draw over the playing scene during a cross-dissolve.
+     Before the cut the incoming scene's pre-roll fades in to 50%; after it
+     the outgoing scene's handle fades out from 50%. "arm" asks the caller
+     to pre-seek the layer shortly before the blend starts. */
+  function dissolveAt(plan,time,settings,sourceDuration,lead=1){
+    if(!settings||!Number.isFinite(time))return null;
+    for(let i=1;i<plan.ranges.length;i++){
+      const a=plan.ranges[i-1],b=plan.ranges[i],half=dissolveHalf(a,b,cutSetting(settings,a.id),sourceDuration);
+      if(!half)continue;
+      const cut=b.offset,progress=(time-(cut-half))/(2*half);
+      if(time>=cut-half-lead&&time<cut-half)return {phase:"arm",opacity:0,source:b.start-half,boundary:i};
+      if(time>=cut-half&&time<cut)return {phase:"in",opacity:progress,source:b.start-(cut-time),boundary:i};
+      if(time>=cut&&time<cut+half)return {phase:"out",opacity:1-progress,source:a.end+(time-cut),boundary:i};
+    }
+    return null;
+  }
+  return Object.freeze({build,position,locate,ordered,transitionAt,transitionState,cutSetting,dissolveHalf,dissolveAt});
 })();

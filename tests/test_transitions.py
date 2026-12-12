@@ -146,3 +146,47 @@ class PerCutTransitionTests(unittest.TestCase):
             engine.render(src,swapped,[clips[1],clips[0],clips[2]],True,transition=setting)
             r,g,b=pixel(swapped,1.0);self.assertTrue(min(r,g,b)>150,(r,g,b))               # scene 1 now first: dip to white
             r,g,b=pixel(swapped,2.0);self.assertTrue(r<190 and g>40 and r>40,(r,g,b))      # scene 0 then dissolves into scene 2
+
+class AudioCrossfadeTests(unittest.TestCase):
+    def test_flag_validation(self):
+        self.assertNotIn("audio_crossfade",transitions.validate({"mode":"dissolve","seconds":.6,"audio_crossfade":False}))
+        self.assertTrue(transitions.validate({"mode":"dissolve","seconds":.6,"audio_crossfade":True})["audio_crossfade"])
+        for bad in (1,"yes",None):
+            with self.assertRaises(ValueError):transitions.validate({"mode":"dissolve","seconds":.6,"audio_crossfade":bad})
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"FFmpeg required")
+    def test_real_audio_crossfade_follows_dissolves_only(self):
+        import array,math
+        with tempfile.TemporaryDirectory() as d:
+            src=Path(d)/"source.mp4"
+            # Tone for the first two seconds, silence afterwards.
+            engine.run(["ffmpeg","-v","error","-y","-f","lavfi","-i","testsrc2=s=160x120:r=30:d=6","-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=2","-f","lavfi","-i","anullsrc=r=48000:cl=mono:d=4",
+                        "-filter_complex","[1:a][2:a]concat=n=2:v=0:a=1[a]","-map","0:v","-map","[a]","-c:v","libx264","-c:a","aac","-b:a","128k","-pix_fmt","yuv420p",str(src)])
+            def rms(path,start,length=.08):
+                raw=subprocess.run(["ffmpeg","-v","error","-i",str(path),"-vn","-ac","1","-ar","48000","-f","s16le","-"],check=True,capture_output=True).stdout
+                pcm=array.array("h");pcm.frombytes(raw[:len(raw)//2*2])
+                part=pcm[int(start*48000):int((start+length)*48000)]
+                return math.sqrt(sum(x*x for x in part)/max(1,len(part)))
+            clips=[{"id":0,"start":.5,"end":1.5},{"id":1,"start":2.5,"end":3.5},{"id":2,"start":4.5,"end":5.5}]
+            plain=Path(d)/"plain.mp4";faded=Path(d)/"faded.mp4"
+            setting={"mode":"cut","seconds":.5,"cuts":{"0":{"mode":"dissolve","seconds":.6},"1":{"mode":"dip_black","seconds":.6}}}
+            engine.render(src,plain,clips,True,transition=setting)
+            engine.render(src,faded,clips,True,transition={**setting,"audio_crossfade":True})
+            full=rms(plain,.3)
+            self.assertGreater(full,1000)
+            self.assertGreater(rms(plain,.9),.8*full)       # hard audio cut: full level right up to the cut
+            self.assertLess(rms(plain,1.05),.05*full)       # ...then silence
+            self.assertAlmostEqual(rms(faded,.3),full,delta=.15*full)
+            before=rms(faded,.9);after=rms(faded,1.05)
+            self.assertTrue(.25*full<before<.8*full,(before,full))   # outgoing tone already fading before the cut
+            self.assertTrue(.08*full<after<.6*full,(after,full))     # and still audible just after it
+            self.assertLess(rms(faded,1.4),.05*full)                 # gone once the crossfade ends
+            for path in (plain,faded):
+                meta=engine.probe(path);self.assertAlmostEqual(meta["duration"],3,delta=.1)
+                streams=subprocess.run(["ffprobe","-v","error","-show_entries","stream=codec_type,duration","-of","csv=p=0",str(path)],check=True,capture_output=True,text=True).stdout.split()
+                durations=[float(x.split(",")[1]) for x in streams]
+                self.assertLess(abs(durations[0]-durations[1]),.08,streams)
+            # No dissolve in the edit: the flag changes nothing.
+            only=Path(d)/"dip.mp4"
+            engine.render(src,only,clips,True,transition={"mode":"dip_black","seconds":.6,"audio_crossfade":True})
+            self.assertGreater(rms(only,.9),.8*full);self.assertLess(rms(only,1.05),.05*full)

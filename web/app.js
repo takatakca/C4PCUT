@@ -64,14 +64,29 @@ function refreshTransitionCuts(){
   const shown=picker.value===""?transitionSettings:SequencePreview.cutSetting(transitionSettings,picker.value);
   $("transition-mode").value=shown.mode;$("transition-seconds").value=shown.seconds;
   const n=customCuts();
-  $("transition-label").textContent=(transitionSettings.mode==="cut"&&!n?"Hard cuts":"Default: "+describeTransition(transitionSettings)+(n?" · "+n+" custom cut"+(n>1?"s":""):""))+" · timing unchanged"+(hasDissolve()?" · blended on export, monitor shows cuts":"");
+  $("transition-label").textContent=(transitionSettings.mode==="cut"&&!n?"Hard cuts":"Default: "+describeTransition(transitionSettings)+(n?" · "+n+" custom cut"+(n>1?"s":""):""))+" · timing unchanged"+(hasDissolve()?" · dissolve preview is approximate"+(transitionSettings.audio_crossfade?" · audio crossfade on export only":""):"");
+  $("transition-audio").checked=!!transitionSettings.audio_crossfade;
+}
+/* Approximate monitor cross-dissolve: a second, muted copy of the source drawn over the playing scene. */
+function updateDissolve(time){
+  const el=$("dissolve-overlay"),video=$("video"),state=sequence&&job?SequencePreview.dissolveAt(sequence.plan,time,transitionSettings,job.duration):null;
+  if(!state||!video.currentSrc){if(!el.paused)el.pause();el.hidden=true;el.style.opacity="0";return;}
+  if(el.dataset.source!==video.currentSrc){el.dataset.source=video.currentSrc;el.src=video.currentSrc;}
+  el.style.left=video.offsetLeft+"px";el.style.top=video.offsetTop+"px";el.style.width=video.offsetWidth+"px";el.style.height=video.offsetHeight+"px";
+  const drift=Math.abs(el.currentTime-state.source),ready=el.readyState>=2&&!el.seeking;
+  if(state.phase==="arm"){if(!el.paused)el.pause();if(drift>.04&&!el.seeking&&el.readyState>=1)el.currentTime=state.source;el.hidden=true;el.style.opacity="0";return;}
+  if(drift>.2&&!el.seeking&&el.readyState>=1)el.currentTime=state.source;
+  if(el.paused&&ready&&!video.paused)el.play().catch(()=>{});
+  const shown=ready&&drift<=.2;
+  el.hidden=!shown;el.style.opacity=shown?String(Math.max(0,Math.min(1,state.opacity))):"0";
 }
 function setTransition(value){transitionSettings=value?JSON.parse(JSON.stringify(value)):{mode:"cut",seconds:.5};refreshTransitionCuts();}
-function updateTransition(time){const el=$("transition-overlay"),state=sequence?SequencePreview.transitionState(sequence.plan,time,transitionSettings):{opacity:0,mode:"cut"};el.hidden=state.opacity<=0;el.style.opacity=String(state.opacity);el.style.background=state.mode==="dip_white"?"#fff":"#000";}
+function updateTransition(time){const el=$("transition-overlay"),state=sequence?SequencePreview.transitionState(sequence.plan,time,transitionSettings):{opacity:0,mode:"cut"};el.hidden=state.opacity<=0;el.style.opacity=String(state.opacity);el.style.background=state.mode==="dip_white"?"#fff":"#000";updateDissolve(time);}
 $("transition-cut").addEventListener("change",refreshTransitionCuts);
-$("apply-transition").addEventListener("click",()=>{if(busy||selected.size<2)return;const mode=$("transition-mode").value,seconds=$("transition-seconds").valueAsNumber,cut=$("transition-cut").value;if(!["cut","dip_black","dip_white","dissolve"].includes(mode)||!Number.isFinite(seconds)||seconds<.2||seconds>2){log("Transition duration must be 0.2–2 seconds",true);return;}remember();const cuts={...(transitionSettings.cuts||{})};let next;if(cut===""){next={mode,seconds};}else{cuts[cut]={mode,seconds};next={mode:transitionSettings.mode,seconds:transitionSettings.seconds};}if(Object.keys(cuts).length)next.cuts=cuts;setTransition(next);hideExports();drawTimeline();log(cut===""?"Applied default transition to all cuts without a custom setting":"Applied transition to the cut after scene "+(Number(cut)+1));});
-$("clear-cut-transition").addEventListener("click",()=>{if(busy||!customCuts())return;const cut=$("transition-cut").value,cuts={...transitionSettings.cuts};if(cut!==""&&!cuts[cut]){log("This cut already uses the default transition");return;}remember();if(cut==="")for(const k of Object.keys(cuts))delete cuts[k];else delete cuts[cut];const next={mode:transitionSettings.mode,seconds:transitionSettings.seconds};if(Object.keys(cuts).length)next.cuts=cuts;setTransition(next);hideExports();drawTimeline();log(cut===""?"All custom cuts reset to the default transition":"Cut after scene "+(Number(cut)+1)+" reset to the default transition");});
-function dropCustomCuts(){if(customCuts())setTransition({mode:transitionSettings.mode,seconds:transitionSettings.seconds});}
+$("apply-transition").addEventListener("click",()=>{if(busy||selected.size<2)return;const mode=$("transition-mode").value,seconds=$("transition-seconds").valueAsNumber,cut=$("transition-cut").value;if(!["cut","dip_black","dip_white","dissolve"].includes(mode)||!Number.isFinite(seconds)||seconds<.2||seconds>2){log("Transition duration must be 0.2–2 seconds",true);return;}remember();const cuts={...(transitionSettings.cuts||{})};let next;if(cut===""){next={mode,seconds};}else{cuts[cut]={mode,seconds};next={mode:transitionSettings.mode,seconds:transitionSettings.seconds};}if(Object.keys(cuts).length)next.cuts=cuts;if(transitionSettings.audio_crossfade)next.audio_crossfade=true;setTransition(next);hideExports();drawTimeline();log(cut===""?"Applied default transition to all cuts without a custom setting":"Applied transition to the cut after scene "+(Number(cut)+1));});
+$("clear-cut-transition").addEventListener("click",()=>{if(busy||!customCuts())return;const cut=$("transition-cut").value,cuts={...transitionSettings.cuts};if(cut!==""&&!cuts[cut]){log("This cut already uses the default transition");return;}remember();if(cut==="")for(const k of Object.keys(cuts))delete cuts[k];else delete cuts[cut];const next={mode:transitionSettings.mode,seconds:transitionSettings.seconds};if(Object.keys(cuts).length)next.cuts=cuts;if(transitionSettings.audio_crossfade)next.audio_crossfade=true;setTransition(next);hideExports();drawTimeline();log(cut===""?"All custom cuts reset to the default transition":"Cut after scene "+(Number(cut)+1)+" reset to the default transition");});
+$("transition-audio").addEventListener("change",()=>{if(busy){$("transition-audio").checked=!!transitionSettings.audio_crossfade;return;}remember();const next=JSON.parse(JSON.stringify(transitionSettings));if($("transition-audio").checked)next.audio_crossfade=true;else delete next.audio_crossfade;setTransition(next);hideExports();log(next.audio_crossfade?"Audio will crossfade on cross-dissolved cuts in the export":"Audio keeps hard cuts");});
+function dropCustomCuts(){if(customCuts()){const next={mode:transitionSettings.mode,seconds:transitionSettings.seconds};if(transitionSettings.audio_crossfade)next.audio_crossfade=true;setTransition(next);}}
 function logoSettings(){
   const num=id=>$(id).valueAsNumber;
   return {enabled:!!logoURL&&$("use-logo").checked,position:$("logo-position").value,size:num("logo-size"),opacity:num("logo-opacity")/100,start:num("logo-in"),end:$("logo-out").value===""?null:num("logo-out")};
@@ -550,7 +565,7 @@ function updateButtons() {
   $("split-scene").disabled=busy||!job||!selected.has(current)||clips.length>=60;
   $("join-scenes").disabled=busy||!job||!canJoinScenes();
   $("render").disabled = busy || !selected.size;
-  for(const id of ["transition-cut","transition-mode","transition-seconds","apply-transition"])$(id).disabled=busy||selected.size<2;$("clear-cut-transition").disabled=busy||!customCuts();
+  for(const id of ["transition-cut","transition-mode","transition-seconds","apply-transition"])$(id).disabled=busy||selected.size<2;$("clear-cut-transition").disabled=busy||!customCuts();$("transition-audio").disabled=busy||selected.size<2||!hasDissolve();
   $("add-title").disabled=busy||!job||!selected.size||titleItems.length>=12;
   $("pip-file").disabled=busy||!job;for(const id of ["use-pip","pip-position","pip-size","pip-start","pip-in","pip-length"])$(id).disabled=busy||!pipMeta;
   $("logo-file").disabled=busy||!job;$("use-logo").disabled=busy||!logoURL;$("logo-position").disabled=busy||!logoURL;for(const id of ["logo-size","logo-opacity","logo-in","logo-out"])$(id).disabled=busy||!logoURL;

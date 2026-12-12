@@ -32,7 +32,7 @@
 
 #pip-overlay{position:absolute;object-fit:contain;pointer-events:none}#video-track-overlays{position:absolute;inset:0;z-index:4;pointer-events:none}.video-track-preview{position:absolute;object-fit:contain;max-width:none;max-height:none;pointer-events:none}.video-track-preview.top_left{top:8px;left:8px}.video-track-preview.top_right{top:8px;right:8px}.video-track-preview.bottom_left{bottom:8px;left:8px}.video-track-preview.bottom_right{bottom:8px;right:8px}#pip-overlay[hidden]{display:none}#pip-overlay.top_left{top:8px;left:8px}#pip-overlay.top_right{top:8px;right:8px}#pip-overlay.bottom_left{bottom:8px;left:8px}#pip-overlay.bottom_right{bottom:8px;right:8px}.pip-toolbar{flex-wrap:wrap}.pip-toolbar input[type=number]{width:65px}
 
-#transition-overlay{position:absolute;inset:0;pointer-events:none}#transition-overlay[hidden]{display:none}#transition-seconds{width:68px}
+#dissolve-overlay{position:absolute;object-fit:contain;max-height:none;pointer-events:none}#dissolve-overlay[hidden]{display:none}#transition-overlay{position:absolute;inset:0;pointer-events:none}#transition-overlay[hidden]{display:none}#transition-seconds{width:68px}
 
 #export-dialog { width: min(52rem, 90vw); background: var(--panel); color: inherit; border: 1px solid var(--border); }
 #export-dialog::backdrop { background: rgb(0 0 0 / 75%); }
