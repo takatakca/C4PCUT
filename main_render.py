@@ -90,12 +90,27 @@ class MainRender:
             job["pip_meta"] = video_library.metadata(folder / "pip.mp4")
         return cls(job, {**edit, "clips": edit["selected"]}, policy)
 
-    def encode(self, cancel, progress):
+    @classmethod
+    def for_clip(cls, job, ranges, payload, policy):
+        """Represent a suggested window as trims of a full source partition."""
+        scenes = [{"id": i, "start": part["start"], "end": part["end"]}
+                  for i, part in enumerate(ranges)]
+        scenes[0]["start"] = 0
+        scenes[-1]["end"] = job["metadata"]["duration"]
+        projects.validate_segments(scenes, job["metadata"]["duration"])
+        # Only Auto Clipper settings apply. Never inherit tracks, logos or edits
+        # from the main timeline or let a request override the selected ranges.
+        keys = ("cues", "caption_mode", "use_music", "music_gain", "source_gain",
+                "preset", "framing", "quality")
+        edit = {key: payload[key] for key in keys if key in payload}
+        edit.update(clips=list(range(len(scenes))), edits={str(i): part for i, part in enumerate(ranges)},
+                    audio_tracks=[], video_tracks=[])
+        return cls({"folder": job["folder"], "metadata": job["metadata"], "clips": scenes}, edit, policy)
+
+    def encode(self, cancel, progress, temp, subtitle):
         state = self.state
         logo, pip = state["logo"], state["pip"]
         title_items = titles.for_output(state["titles"], self.duration)
-        temp = self.folder / "rendering.mp4"
-        subtitle = self.folder / "rendering.srt"
         soft = state["caption_mode"] == "soft"
         engine.render(
             self.folder / "source.media", temp, self.selected, self.metadata["audio"],
@@ -110,21 +125,24 @@ class MainRender:
             pip_path=self.folder / "pip.mp4" if pip["enabled"] else None, pip_settings=pip,
             transition=state["transition"], audio_tracks=self.audio_tracks, video_tracks=self.video_tracks)
 
+    def write_output(self, temp, subtitle, cancel, progress):
+        if self.mapped:
+            subtitle.write_text(captions.to_srt(self.mapped), encoding="utf-8")
+        if "C4PCUT_WORKER_SOCKET" in os.environ:
+            import render_worker
+            render_worker.dispatch(os.environ["C4PCUT_WORKER_SOCKET"], self, temp, cancel, progress)
+        else:
+            self.encode(cancel, progress, temp, subtitle)
+        if cancel.is_set():
+            raise Cancelled()
+
     def render(self, cancel, progress):
         # Complete a previous rollback before reusing its staging files.
         reconcile_output(self.folder)
         temp = self.folder / "rendering.mp4"
         subtitle = self.folder / "rendering.srt"
         try:
-            if self.mapped:
-                subtitle.write_text(captions.to_srt(self.mapped), encoding="utf-8")
-            if "C4PCUT_WORKER_SOCKET" in os.environ:
-                import render_worker
-                render_worker.dispatch(os.environ["C4PCUT_WORKER_SOCKET"], self, temp, cancel, progress)
-            else:
-                self.encode(cancel, progress)
-            if cancel.is_set():
-                raise Cancelled()
+            self.write_output(temp, subtitle, cancel, progress)
             publish(self.folder, bool(self.mapped))
             return result_urls(self.folder.name, self.mapped)
         finally:

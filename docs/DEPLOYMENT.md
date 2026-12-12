@@ -56,11 +56,11 @@ A single process holds the persistent data directory lock. Waiting main exports 
 
 A clean shutdown cancels the active encode and retains waiting jobs on persistent storage. Temporary storage still expires with the process. The queue serves one host. Separate worker hosts, container egress policy and volume capacity still require their own verification.
 
-## Optional isolated main encoder
+## Optional isolated encoder
 
 For a private installation, append `-f compose.worker.yaml` to the Compose file list after the owner and persistence overlays. Keep the SSH tunnel and loopback binding. Validate with `docker compose -f compose.yaml -f compose.persist.yaml -f compose.owner.yaml -f compose.worker.yaml config --quiet` so resolved credentials stay out of logs. Never share a socket volume across separate installations.
 
-The API stays responsible for authentication, validation, the queue, usage and publication. When `C4PCUT_WORKER_SOCKET` is configured, the main encoder must use that private Unix socket. Connection failure ends the attempt, keeps the preceding export and consumes the existing reservation. Removing the overlay restores local encoding for future attempts. It does not automatically retry failed work.
+The API stays responsible for authentication, validation, the queue, usage and publication. When `C4PCUT_WORKER_SOCKET` is configured, timeline and Auto Clipper encodes must use that private Unix socket. Connection failure ends the attempt, keeps the preceding export and consumes the existing reservation. Removing the overlay restores local encoding for future attempts. It does not automatically retry failed work.
 
 The worker has a separate 2 CPU / 3 GiB budget, no external network, no published port, no owner credentials and no project volume. Only its socket directory is mounted on the API side, read-only. Both processes run as UID 10001. The image prepares the directory with mode 0700 for first use. A mismatched directory mode stops worker startup. Check that the socket has mode 0600 and that the API can connect. A socket health check alone does not prove an encode succeeds.
 
@@ -74,4 +74,4 @@ Run the following on an isolated development host with Docker Compose and a fres
     docker compose run --rm -T c4pcut python - < integration/worker_smoke.py
     docker compose down
 
-Scope is one main encode at a time. Import, analysis, thumbnail generation, probes and Auto Clipper processing still run in the API container under the existing media controls. Verify their isolation, storage quotas, egress, real hardware capacity and account integration separately before any public release.
+The private worker processes one encode at a time. Auto Clipper exports still run synchronously, charge their own attempt and keep the main MP4 unchanged. Import, analysis, thumbnail generation, probes and clip selection still run in the API container under the existing media controls. Verify their isolation, storage quotas, egress, real hardware capacity and account integration separately before any public release.

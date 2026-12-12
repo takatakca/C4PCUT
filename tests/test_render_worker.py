@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 import audio_library
+import clipper
 import engine
 from main_render import MainRender
 from render_queue import Cancelled
@@ -48,6 +49,41 @@ class WorkerTests(unittest.TestCase):
             child.terminate()
             child.wait(timeout=10)
 
+    def run_worker(self, render):
+        # socketpair works even on hosts where creating a named Unix socket is restricted.
+        client, server = socket.socketpair()
+        with server, client:
+            child = subprocess.Popen([sys.executable, "-c",
+                "import socket,sys,render_worker; render_worker.handle(socket.socket(fileno=int(sys.argv[1])))",
+                str(server.fileno())], pass_fds=(server.fileno(),), env=self.env, cwd=ROOT)
+            self.addCleanup(self.stop, child)
+            server.close()
+            events = []
+            worker.exchange(client, render, self.output, self.cancel, events.append)
+            self.assertEqual(child.wait(timeout=12), 0)
+        self.assertTrue(events)
+        self.assertFalse(list(self.root.glob("c4pcut-encode-*")))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_clipper_uses_only_suggested_window_and_its_caption_timing(self):
+        self.make_source()
+        self.job["audio_tracks"] = [{"id": "must not be inherited"}]
+        ranges = clipper.ranges({"start": .2, "end": .8, "effect": "warm"}, engine.segments(1, [.5]))
+        render = MainRender.for_clip(self.job, ranges, {
+            "clips": [0], "edits": {"0": {"start": 0}}, "logo": {"enabled": True},
+            "cues": [{"start": .3, "end": .65, "text": "Extrait"}]}, None)
+        self.assertEqual(len(render.selected), 2)
+        self.assertAlmostEqual(render.selected[0]["start"], .2)
+        self.assertAlmostEqual(render.selected[-1]["end"], .8)
+        self.assertFalse(render.state["logo"]["enabled"])
+        self.assertFalse(render.audio_tracks)
+        self.run_worker(render)
+        self.assertAlmostEqual(engine.probe(self.output)["duration"], .6, delta=.06)
+        embedded = engine.run(["ffmpeg", "-v", "error", "-i", self.output,
+                               "-map", "0:s", "-f", "srt", "-"]).stdout
+        self.assertIn("00:00:00,100", embedded)
+        self.assertIn("Extrait", embedded)
+
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_worker_subprocess_multitrack(self):
         self.make_source()
@@ -66,20 +102,7 @@ class WorkerTests(unittest.TestCase):
                               "gain": .5, "muted": False}],
             "video_tracks": [{"id": video, "start": 0, "source_in": 0, "duration": .6,
                               "size": 25, "position": "top_left", "hidden": False}]}, None)
-        # socketpair works even on hosts where creating a named Unix socket is restricted.
-        with self.subTest("process boundary"):
-            client, server = socket.socketpair()
-            with server, client:
-                child = subprocess.Popen([sys.executable, "-c",
-                    "import socket,sys,render_worker; render_worker.handle(socket.socket(fileno=int(sys.argv[1])))",
-                    str(server.fileno())], pass_fds=(server.fileno(),), env=self.env, cwd=ROOT)
-                self.addCleanup(self.stop, child)
-                server.close()
-                events = []
-                worker.exchange(client, render, self.output, self.cancel, events.append)
-                self.assertEqual(child.wait(timeout=12), 0)
-        self.assertTrue(events)
-        self.assertFalse(list(self.root.glob("c4pcut-encode-*")))
+        self.run_worker(render)
         meta = engine.probe(self.output)
         self.assertTrue(meta["audio"])
         self.assertAlmostEqual(meta["duration"], .8, delta=.06)

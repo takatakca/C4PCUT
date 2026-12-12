@@ -295,3 +295,9 @@
 - Passerelle V3 testée de l’émetteur Node au serveur Python avec deux identités synthétiques. Import, analyse, sauvegarde, réouverture, rendu et révocation contrôlés. Huit soumissions simultanées dans huit espaces ont produit trois MP4. Les cinq refus ont précédé la réservation de quota.
 - Suite locale sur cette branche, 126 tests Python réussis sur 129. Trois exclusions liées à l’hôte pour la socket nommée, Docker Compose et DASH. Node 23/23. Consulter la discussion GitHub pour les résultats de la CI.
 - Aucune fusion, aucun déploiement, aucun envoi de courriel. L’accès au VPS, la revue des branches, les valeurs commerciales, l’intégration réelle V1 et les modèles locaux restent à confirmer avec Matt.
+
+### 12 décembre 2026 — vérification Docker et Auto Clipper
+
+- CI 48934101005 de la nº 43 sur 41b2927b réussie. Python 127 réussites, 2 exclusions selon l’hôte, Node 23/23, Chromium et contrôle Docker avec deux conteneurs. Export réel de 0,5 seconde, relecture des sous-titres intégrés et vérification du montage en lecture seule.
+- Quatre exports courts via un processus séparé, QHD et 4K en paysage et portrait, tous à 30 images décodées avec son sur une seconde synthétique. Le plus grand pic mesuré sur un processus enfant était de 895 Mio. La mesure ne couvre ni la mémoire cumulée du service ni une charge prolongée sur le VPS.
+- Auto Clipper partage maintenant l’encodage isolé, sa validation et la gestion des erreurs. Les réglages de la séquence principale ne se propagent pas aux extraits. Tests locaux avec recadrage temporel, décalage des sous-titres, téléchargement authentifié et préservation de l’export principal. Vérification Docker étendue à un deuxième export de 0,6 seconde. Nouvelle CI à consulter sur la nº 43.

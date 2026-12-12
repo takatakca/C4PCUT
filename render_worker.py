@@ -161,8 +161,9 @@ def handle(conn):
             conn.sendall(HEADER.pack(b"P", max(0, min(99, int(value)))))
 
         progress(0)
-        render.encode(cancel, progress)
-        channel.send_file(b"M", root / "rendering.mp4", output_limit())
+        output = root / "rendering.mp4"
+        render.encode(cancel, progress, output, root / "rendering.srt")
+        channel.send_file(b"M", output, output_limit())
 
 
 def exchange(conn, render, temp, cancel, progress):

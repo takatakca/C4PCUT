@@ -33,3 +33,14 @@ with tempfile.TemporaryDirectory() as scratch:
     if "Privé" not in subtitle.stdout:
         raise RuntimeError("Missing subtitle")
     print("Worker smoke passed: rendered 0.5 seconds with embedded captions over a private socket")
+
+    clip = MainRender.for_clip(job, [{"start": .2, "end": .8, "effect": "warm"}],
+                               {"cues": [{"start": .3, "end": .5, "text": "Extrait"}]}, None)
+    clip_path = folder / "clip.mp4"
+    with patch.object(engine, "render", side_effect=AssertionError("Local fallback")):
+        clip.write_output(clip_path, folder / "clip.srt", threading.Event(), lambda value: None)
+    if abs(engine.probe(clip_path)["duration"] - .6) > .06:
+        raise RuntimeError("Incorrect clip duration")
+    if "00:00:00,100" not in (folder / "clip.srt").read_text(encoding="utf-8"):
+        raise RuntimeError("Incorrect clip subtitle offset")
+    print("Auto Clipper smoke passed: trimmed clip and adjusted subtitle timing")
