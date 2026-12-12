@@ -198,3 +198,9 @@
 
 ## Cross-dissolve
 - Fourth transition mode implemented with source handles; duration and audio timing preserved. Verified locally with real FFmpeg pixel/frame-count tests, queued HTTP render and Chrome UI check. Global setting only, 30 fps normalization, no audio crossfade, monitor preview shows cuts. Exact CI pending. Per-cut transitions, rendered preview, worker isolation, live V1 billing and deployment remain outstanding. — Taktak
+
+## Vérifications du 10 décembre 2026
+
+La CI 48319582103 a validé le commit 97031e89 de la PR nº 38, y compris Docker et Chromium. Sur ce commit, les 94 tests Python et les 21 tests Node ont réussi localement. Le serveur privé a récupéré le montage, la source et le MP4 après un redémarrage du processus. Les quatre formats QHD et 4K ont produit 60 images et une piste AAC sur une séquence de deux secondes. La cible VPS/Coolify reste à identifier et à vérifier avec Matt.
+
+La branche d’aperçu permet de lire le dernier MP4 rendu depuis l’éditeur. La lecture utilise l’export existant et reste disponible après épuisement du quota de rendu. Le moniteur de montage avant export conserve son aperçu approximatif.

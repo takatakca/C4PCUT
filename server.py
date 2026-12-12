@@ -109,7 +109,9 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def reply(self, obj, status=200):
-        data = json.dumps(obj).encode()
+        self.send_json(json.dumps(obj).encode(), status)
+
+    def send_json(self, data, status):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -274,8 +276,19 @@ class Handler(BaseHTTPRequestHandler):
         if not LOCK.acquire(blocking=False):
             return self.reply({"error": "Another media operation is running"}, 409)
         try:
+            data, status = self.prepare_media_response(path)
+        finally:
+            LOCK.release()
+        self.send_json(data, status)
+
+    def prepare_media_response(self, path):
+        # Snapshot mutable project state under the lock, then write to the client after release.
+        def response(obj, status=200):
+            return json.dumps(obj).encode(), status
+
+        try:
             if RENDERS.busy() and path != "/api/render":
-                return self.reply({"error":"Render queue active; cancel or wait for completion"},409)
+                return response({"error":"Render queue active; cancel or wait for completion"},409)
             size = int(self.headers.get("Content-Length", "0"))
             self.connection.settimeout(60)
             if path == "/api/import":
@@ -299,7 +312,7 @@ class Handler(BaseHTTPRequestHandler):
                     shutil.rmtree(folder, ignore_errors=True)
                     raise
                 self.jobs[job_id] = {"folder": folder, "metadata": metadata}
-                return self.reply({"id": job_id, **metadata})
+                return response({"id": job_id, **metadata})
             if path.startswith("/api/pip/import/"):
                 job_id=path.split("/")[-1];job=self.jobs[job_id]
                 if not 0<size<=pip_video.MAX_BYTES:raise ValueError("Maximum secondary video upload is 24 MiB")
@@ -313,7 +326,7 @@ class Handler(BaseHTTPRequestHandler):
                             out.write(chunk);remaining-=len(chunk)
                     meta=pip_video.normalize(raw,temp)
                     temp.replace(folder/"pip.mp4");job["pip_meta"]=meta
-                    return self.reply({"pip_url":"/api/pip/"+job_id,"pip_meta":meta})
+                    return response({"pip_url":"/api/pip/"+job_id,"pip_meta":meta})
                 finally:
                     raw.unlink(missing_ok=True);temp.unlink(missing_ok=True)
             if path.startswith("/api/logo/import/"):
@@ -327,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
                     raw.write_bytes(data)
                     logos.normalize(raw,temp)
                     temp.replace(folder/"logo.png")
-                    return self.reply({"logo_url":"/api/logo/"+job_id})
+                    return response({"logo_url":"/api/logo/"+job_id})
                 finally:
                     raw.unlink(missing_ok=True);temp.unlink(missing_ok=True)
             if path.startswith("/api/music/import/"):
@@ -353,7 +366,7 @@ class Handler(BaseHTTPRequestHandler):
                     data = music.analyze(temp_music, duration)
                     temp_music.replace(job["folder"] / "music.wav")
                     job["music_analysis"] = data
-                    return self.reply(data)
+                    return response(data)
                 finally:
                     raw.unlink(missing_ok=True)
                     temp_music.unlink(missing_ok=True)
@@ -364,9 +377,9 @@ class Handler(BaseHTTPRequestHandler):
                 if size>studio_pack.MAX_PACK_BYTES:
                     raise ValueError("Studio pack too large")
                 brief=studio_pack.parse_pack(payload)
-                return self.reply({"brief":brief,"director_prompt":studio_pack.director_prompt(brief)})
+                return response({"brief":brief,"director_prompt":studio_pack.director_prompt(brief)})
             if path == "/api/projects/list":
-                return self.reply({"projects":projects.list_saved(Path(self.storage)), "persistent":self.server.persistent})
+                return response({"projects":projects.list_saved(Path(self.storage)), "persistent":self.server.persistent})
             job_id = payload["id"]
             if not isinstance(job_id,str) or not projects.ID.fullmatch(job_id):
                 raise ValueError("Invalid project ID")
@@ -376,14 +389,14 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Project not found")
                 job,state=projects.restore(folder)
                 self.jobs[job_id]=job
-                return self.reply({"id":job_id,**job["metadata"],"clips":job["clips"],"state":state,"director_prompt":studio_pack.director_prompt(state["studio_brief"]) if state["studio_brief"] else "","music":job.get("music_analysis"),"logo_url":"/api/logo/"+job_id if (folder/"logo.png").is_file() else None,"pip_url":"/api/pip/"+job_id if job.get("pip_meta") else None,"pip_meta":job.get("pip_meta"),"source_url":"/api/source/"+job_id})
+                return response({"id":job_id,**job["metadata"],"clips":job["clips"],"state":state,"director_prompt":studio_pack.director_prompt(state["studio_brief"]) if state["studio_brief"] else "","music":job.get("music_analysis"),"logo_url":"/api/logo/"+job_id if (folder/"logo.png").is_file() else None,"pip_url":"/api/pip/"+job_id if job.get("pip_meta") else None,"pip_meta":job.get("pip_meta"),"source_url":"/api/source/"+job_id})
             if path == "/api/projects/delete":
                 folder=Path(self.storage)/job_id
                 if not folder.is_dir() or folder.is_symlink():
                     raise ValueError("Project not found")
                 shutil.rmtree(folder)
                 self.jobs.pop(job_id,None)
-                return self.reply({"deleted":True})
+                return response({"deleted":True})
             job = self.jobs[job_id]
             if path == "/api/video/tracks/update":
                 selected_ids=payload.get("selected",[])
@@ -391,103 +404,103 @@ class Handler(BaseHTTPRequestHandler):
                 output_duration=sum(c["end"]-c["start"] for c in selected)
                 tracks=video_tracks.validate(job,payload.get("tracks",[]),output_duration)
                 job["video_tracks"]=tracks
-                return self.reply({"tracks":tracks})
+                return response({"tracks":tracks})
             if path == "/api/audio/tracks/update":
                 selected_ids=payload.get("selected",[])
                 selected=engine.validate_edits(selected_ids,job["clips"],payload.get("edits",{}),payload.get("order")) if selected_ids else []
                 output_duration=sum(c["end"]-c["start"] for c in selected)
                 tracks=audio_tracks.validate(job,payload.get("tracks",[]),output_duration)
                 if tracks and self.policy and "music" not in self.policy.features:
-                    return self.reply({"error":"Feature unavailable in this workspace"},403)
+                    return response({"error":"Feature unavailable in this workspace"},403)
                 job["audio_tracks"]=tracks
-                return self.reply({"tracks":tracks})
+                return response({"tracks":tracks})
             if path == "/api/library/audio/list":
-                return self.reply({"tracks":audio_library.inventory(job)})
+                return response({"tracks":audio_library.inventory(job)})
             if path == "/api/library/audio/archive":
-                return self.reply({"tracks":audio_library.archive(job)})
+                return response({"tracks":audio_library.archive(job)})
             if path == "/api/library/audio/activate":
-                return self.reply(audio_library.activate(job,payload.get("audio_id")))
+                return response(audio_library.activate(job,payload.get("audio_id")))
             if path == "/api/library/audio/delete":
-                return self.reply({"tracks":audio_library.delete(job,payload.get("audio_id"))})
+                return response({"tracks":audio_library.delete(job,payload.get("audio_id"))})
             if path == "/api/library/videos/list":
-                return self.reply({"videos":video_library.inventory(job)})
+                return response({"videos":video_library.inventory(job)})
             if path == "/api/library/videos/archive":
-                return self.reply({"videos":video_library.archive(job)})
+                return response({"videos":video_library.archive(job)})
             if path == "/api/library/videos/activate":
                 meta=video_library.activate(job,payload.get("video_id"))
-                return self.reply({"pip_url":"/api/pip/"+job_id,"pip_meta":meta})
+                return response({"pip_url":"/api/pip/"+job_id,"pip_meta":meta})
             if path == "/api/library/videos/delete":
-                return self.reply({"videos":video_library.delete(job,payload.get("video_id"))})
+                return response({"videos":video_library.delete(job,payload.get("video_id"))})
             if path == "/api/library/images/list":
-                return self.reply({"images":image_library.inventory(job)})
+                return response({"images":image_library.inventory(job)})
             if path == "/api/library/images/archive":
-                return self.reply({"images":image_library.archive(job)})
+                return response({"images":image_library.archive(job)})
             if path == "/api/library/images/activate":
                 image_library.activate(job,payload.get("image_id"))
-                return self.reply({"logo_url":"/api/logo/"+job_id})
+                return response({"logo_url":"/api/logo/"+job_id})
             if path == "/api/library/images/delete":
-                return self.reply({"images":image_library.delete(job,payload.get("image_id"))})
+                return response({"images":image_library.delete(job,payload.get("image_id"))})
             if path == "/api/media/list":
-                return self.reply({"media":projects.media_inventory(job)})
+                return response({"media":projects.media_inventory(job)})
             if path == "/api/media/remove":
-                return self.reply({"media":projects.remove_media(job,payload.get("kind"))})
+                return response({"media":projects.remove_media(job,payload.get("kind"))})
             if path == "/api/projects/save":
                 state=projects.save(job,payload)
-                return self.reply({"saved":True,"name":state["name"]})
+                return response({"saved":True,"name":state["name"]})
             source = job["folder"] / "source.media"
             if path == "/api/analyze":
                 job["clips"] = engine.analyze(source, job["metadata"])
-                return self.reply({"clips": job["clips"]})
+                return response({"clips": job["clips"]})
             if path == "/api/scenes/restore":
-                return self.reply({"clips":projects.restore_scene_layout(job,payload["expected"],payload["clips"])})
+                return response({"clips":projects.restore_scene_layout(job,payload["expected"],payload["clips"])})
             if path == "/api/scenes/join":
                 result=engine.join_scenes(job["clips"],payload["selected"],payload.get("edits",{}),payload.get("order"),payload["scene"])
                 projects.validate_segments(result["clips"],job["metadata"]["duration"])
                 job["clips"]=result["clips"]
-                return self.reply(result)
+                return response(result)
             if path == "/api/scenes/split":
                 result=engine.split_scene(job["clips"],payload["selected"],payload.get("edits",{}),payload.get("order"),payload["scene"],payload["at"])
                 projects.validate_segments(result["clips"],job["metadata"]["duration"])
                 job["clips"]=result["clips"]
-                return self.reply(result)
+                return response(result)
             if path == "/api/visuals":
                 visuals = engine.build_visuals(source, job["folder"] / "visuals", job["clips"], job["metadata"])
                 for item in visuals:
                     item["thumbnail"] = f"/api/thumbnail/{job_id}/{item['id']}.jpg"
-                return self.reply({"visuals": visuals})
+                return response({"visuals": visuals})
             if path == "/api/captions/import":
-                return self.reply({"cues": captions.parse_srt(payload["srt"], job["metadata"]["duration"])})
+                return response({"cues": captions.parse_srt(payload["srt"], job["metadata"]["duration"])})
             if path == "/api/transcribe":
                 model = os.environ.get("C4PCUT_WHISPER_MODEL")
                 if not model or not Path(model).is_dir():
-                    return self.reply({"error": "Configure C4PCUT_WHISPER_MODEL with a local Faster Whisper model directory"}, 503)
+                    return response({"error": "Configure C4PCUT_WHISPER_MODEL with a local Faster Whisper model directory"}, 503)
                 if not job["metadata"]["audio"]:
-                    return self.reply({"error": "No source audio to transcribe"}, 400)
+                    return response({"error": "No source audio to transcribe"}, 400)
                 result = engine.run([sys.executable, str(Path(__file__).resolve().parent / "transcribe.py"), str(source), model], 600)
                 cues = json.loads(result.stdout)
                 duration = job["metadata"]["duration"]
                 cues = [{**c, "end": min(c["end"], duration)} for c in cues if c["start"] < duration]
-                return self.reply({"cues": captions.validate(cues, duration)})
+                return response({"cues": captions.validate(cues, duration)})
             if path == "/api/music/analyze":
                 use_music = payload.get("use_music", False)
                 if type(use_music) is not bool:
                     raise ValueError("Invalid music selection")
                 if use_music:
-                    return self.reply(job["music_analysis"])
+                    return response(job["music_analysis"])
                 if not job["metadata"]["audio"]:
-                    return self.reply({"error": "No source audio to analyze"}, 400)
+                    return response({"error": "No source audio to analyze"}, 400)
                 data = music.analyze(source, job["metadata"]["duration"])
                 job["source_music_analysis"] = data
-                return self.reply(data)
+                return response(data)
             if path == "/api/music/cuts":
                 use_music = payload.get("use_music", False)
                 if type(use_music) is not bool:
                     raise ValueError("Invalid music selection")
                 data = job["music_analysis" if use_music else "source_music_analysis"]
                 if not data["beats"]:
-                    return self.reply({"error": "No usable audio onsets found"}, 400)
+                    return response({"error": "No usable audio onsets found"}, 400)
                 job["clips"] = music.beat_cuts(job["metadata"]["duration"], data["beats"], payload.get("interval", 2))
-                return self.reply({"clips": job["clips"]})
+                return response({"clips": job["clips"]})
             if path == "/api/director":
                 if self.policy and payload.get("provider")=="ollama":
                     self.policy.require("ollama")
@@ -498,7 +511,7 @@ class Handler(BaseHTTPRequestHandler):
                 analysis = job.get("music_analysis" if use_music else "source_music_analysis", {})
                 result = director.plan(payload.get("prompt"), payload.get("target"), payload.get("style"),
                                        payload.get("provider"), job["clips"], cues, analysis.get("beats", []))
-                return self.reply(result)
+                return response(result)
             if path == "/api/clipper/suggest":
                 cues = captions.validate(payload.get("cues", []), job["metadata"]["duration"])
                 use_music = payload.get("use_music", False)
@@ -517,7 +530,7 @@ class Handler(BaseHTTPRequestHandler):
                 job["clip_batch"] = secrets.token_hex(12)
                 job["clip_candidates"] = suggestions
                 job["clip_scenes"] = [dict(c) for c in job["clips"]]
-                return self.reply({"batch":job["clip_batch"],"candidates":suggestions})
+                return response({"batch":job["clip_batch"],"candidates":suggestions})
             if path == "/api/clipper/render":
                 if payload.get("batch") != job.get("clip_batch") or not job.get("clip_batch"):
                     raise ValueError("Generate suggestions first")
@@ -561,7 +574,7 @@ class Handler(BaseHTTPRequestHandler):
                     finally:
                         if ledger:
                             ledger.finish(usage_id,outcome)
-                return self.reply({"url":f"/api/clipper/{job_id}/{job['clip_batch']}/{index}.mp4"})
+                return response({"url":f"/api/clipper/{job_id}/{job['clip_batch']}/{index}.mp4"})
             if path == "/api/render":
                 selected = engine.validate_edits(payload["clips"], job["clips"], payload.get("edits", {}),payload.get("order"))
                 transition=transitions.validate(payload.get("transition"))
@@ -624,19 +637,17 @@ class Handler(BaseHTTPRequestHandler):
                     if ledger:
                         ledger.finish(usage_id,"rejected")
                     raise
-                return self.reply({"render_id":ident},202)
-            return self.reply({"error": "Not found"}, 404)
+                return response({"render_id":ident},202)
+            return response({"error": "Not found"}, 404)
         except capabilities.CapabilityDenied:
-            return self.reply({"error":"Operation exceeds workspace capabilities"},403)
+            return response({"error":"Operation exceeds workspace capabilities"},403)
         except usage.QuotaExceeded:
-            return self.reply({"error":"Monthly render-attempt quota exceeded"},429)
+            return response({"error":"Monthly render-attempt quota exceeded"},429)
         except (ValueError, KeyError, TypeError):
-            return self.reply({"error": "Invalid input or unsupported media"}, 400)
+            return response({"error": "Invalid input or unsupported media"}, 400)
         except Exception as exc:
             self.log_error("Media operation failed: %s", type(exc).__name__)
-            return self.reply({"error": "Media operation failed; check server logs and FFmpeg installation"}, 500)
-        finally:
-            LOCK.release()
+            return response({"error": "Media operation failed; check server logs and FFmpeg installation"}, 500)
 
 if __name__ == "__main__":
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):

@@ -28,7 +28,15 @@ class WorkspaceTests(unittest.TestCase):
                 folder.mkdir()
                 (folder/"source.media").write_bytes(slug.encode())
                 ws.jobs[ident]={"folder":folder,"metadata":{"duration":4,"width":160,"height":120,"audio":False},"clips":engine.segments(4,[2])}
-            httpd=ThreadingHTTPServer(("127.0.0.1",0),server.Handler)
+            # A sequential client can issue its next request as soon as any response arrives.
+            locked_responses=[]
+            class CheckedHandler(server.Handler):
+                def send_response(self, code, message=None):
+                    if server.LOCK.locked():
+                        locked_responses.append((self.path, code))
+                    super().send_response(code, message)
+
+            httpd=ThreadingHTTPServer(("127.0.0.1",0),CheckedHandler)
             httpd.storage=root
             httpd.persistent=True
             httpd.workspaces=registry
@@ -125,6 +133,7 @@ class WorkspaceTests(unittest.TestCase):
                     self.assertEqual(request("alpha","/api/render/status",{"render_id":task})[0],200)
                     self.assertEqual(request("alpha","/api/render/cancel",{"render_id":task})[0],200)
                 self.assertTrue((registry["alpha"].storage/a/"source.media").exists())
+                self.assertEqual(locked_responses,[])
             finally:
                 q.shutdown()
                 httpd.shutdown()
