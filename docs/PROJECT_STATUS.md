@@ -210,3 +210,9 @@ La branche d’aperçu permet de lire le dernier MP4 rendu depuis l’éditeur. 
 
 ## Audio crossfade, monitor dissolve preview, media process confinement
 - Optional audio crossfade on cross-dissolved cuts (export only). Approximate monitor dissolve layer during sequence playback. `sandbox.py` confines every FFmpeg/ffprobe child (minimal env, rlimits, protocol and demuxer whitelists, empty network namespace when available) and closes an import-time SSRF through DASH manifests. Verified locally with real FFmpeg level measurements, a control-then-blocked outbound request test including `/api/import`, and the Chrome flow. Exact CI pending. Not done: separate render workers, container egress rules, disk quotas, exact live preview, live V1 billing, deployment. — Taktak
+
+## Reprise des rendus privés — 11 décembre 2026
+
+La PR nº 41 a passé la CI 48901782693 sur f0d2b17e. Cette branche reprend les exports en attente sur le stockage persistant. Les tentatives déjà lancées restent comptabilisées en cas d’interruption. Le sélecteur de projets donne accès au dernier MP4 disponible après redémarrage. Une sauvegarde échouée conserve les pistes de travail et une erreur de réouverture déclenche la restauration des fichiers précédents.
+
+Les essais locaux couvrent les exports original et vertical, le décodage avec audio et sous-titres, la récupération des tâches en attente, les annulations et les échecs de publication. La fusion, la validation sur le VPS, les modèles IA et les décisions commerciales restent ouverts. Voir la discussion de la PR pour le résultat de la CI du dernier commit.

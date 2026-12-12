@@ -277,3 +277,12 @@
 - Isolation : `sandbox.py`, branché dans `engine.run`, `engine.run_render`, les extractions PCM d'`engine.py` et de `music.py`. Démarrage du serveur : valeurs `C4PCUT_RENDER_*` invalides refusées, état affiché.
 - Faille trouvée en écrivant le test : manifeste DASH importé comme vidéo → requête HTTP sortante de FFmpeg à l'import, non arrêtée par `-protocol_whitelist file,pipe`. Corrigée par `-format_whitelist`. HLS et concat étaient déjà refusés par FFmpeg 6.1 lui-même.
 - Local : 105 tests Python, 23 Node, Chrome PASS (isolation active, espace réseau vide disponible dans cet environnement). CI exacte requise. Aucune fusion, aucun déploiement, aucun courriel, achat ni envoi externe. — Taktak
+
+## 11 décembre 2026 — reprise de la file privée et fiabilité des projets
+
+- Relu la note Drive, les PR nº 39 à 41 et la section 6 de FINALISATION. La CI 48901782693 a réussi sur f0d2b17e. Les PR nº 37 à 41 sont ouvertes et main est à cc362f3d.
+- La réservation de quota et la mise en file de l’export partagent une transaction. Reprise des tâches en attente avec leur identifiant, leurs coupes et leurs pistes, même si le montage diffère de la dernière sauvegarde. Les tâches annulées et les encodages interrompus restent comptabilisés et ne repartent pas. Protection du stockage contre le démarrage d’une deuxième instance.
+- Le sélecteur de projets affiche le dernier MP4 disponible. Le téléchargement lit la taille et le contenu à partir du même fichier ouvert. La publication des sous-titres conserve une copie de secours jusqu’au remplacement du MP4.
+- Échecs de sauvegarde et de réouverture couverts par des tests de régression. Les pistes de travail suivent la validation du manifeste. La réouverture valide les trois médias avant leur remplacement et revient aux fichiers précédents en cas d’erreur.
+- Vérifications privées sur serveur temporaire avec authentification, accès anonyme refusé, exports original et vertical, audio décodé et sous-titres français intégrés et séparés, redémarrage et comparaison des octets. Les 13 tests ciblés de rendu et de reprise et les 23 tests Node ont réussi. Résultat de la suite complète et de la CI à consigner sur la PR.
+- En attente de Matt pour la fusion, le déploiement privé, les accès, les autorisations de production, les valeurs commerciales et les modèles locaux. Les quotas disque et le réseau sont déjà attribués selon le commentaire de la nº 41.

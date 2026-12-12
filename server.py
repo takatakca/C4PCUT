@@ -3,13 +3,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import json
 import secrets
+import sqlite3
 import shutil
 import tempfile
 import threading
 from urllib.parse import urlsplit
 import engine
 import captions
-import titles
+import main_render
 import logos
 import image_library
 import video_library
@@ -17,7 +18,6 @@ import audio_library
 import audio_tracks
 import video_tracks
 import pip_video
-import transitions
 import music
 import director
 import clipper
@@ -30,8 +30,8 @@ import studio_gateway
 import capabilities
 import hashlib
 import time
-from render_queue import RenderQueue, Cancelled
-from contextlib import nullcontext
+from render_queue import RenderQueue
+from contextlib import nullcontext, contextmanager
 import re
 import os
 import sys
@@ -121,18 +121,24 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def file(self, path, mime, download=False):
-        if not path.is_file():
+        # Take the length from the same open file that supplies the bytes.
+        # Another request may replace or delete the pathname during download.
+        try:
+            if path.is_symlink() or not path.is_file():
+                return self.reply({"error": "Not found"}, 404)
+            stream = path.open("rb")
+        except (FileNotFoundError, IsADirectoryError):
             return self.reply({"error": "Not found"}, 404)
-        self.send_response(200)
-        self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(path.stat().st_size))
-        self.security_headers()
-        self.send_header("Cache-Control", "no-store")
-        if download:
-            self.send_header("Content-Disposition", 'attachment; filename="c4pcut-export.mp4"')
-        self.end_headers()
-        with path.open("rb") as f:
-            shutil.copyfileobj(f, self.wfile)
+        with stream:
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(os.fstat(stream.fileno()).st_size))
+            self.security_headers()
+            self.send_header("Cache-Control", "no-store")
+            if download:
+                self.send_header("Content-Disposition", 'attachment; filename="c4pcut-export.mp4"')
+            self.end_headers()
+            shutil.copyfileobj(stream, self.wfile)
 
     def valid_host(self):
         return self.headers.get("Host") in {HOST, "localhost:8765"}
@@ -182,10 +188,17 @@ class Handler(BaseHTTPRequestHandler):
             if path.is_symlink() or not path.is_file():
                 return self.reply({"error":"Not found"},404)
             return self.file(path,"audio/wav")
-        if len(parts) == 4 and parts[1:3] == ["api", "export"] and parts[3] in self.jobs:
-            return self.file(self.jobs[parts[3]]["folder"] / "export.mp4", "video/mp4", True)
-        if len(parts) == 4 and parts[1:3] == ["api", "captions"] and parts[3] in self.jobs:
-            return self.file(self.jobs[parts[3]]["folder"] / "export.srt", "application/x-subrip")
+        if len(parts) == 4 and parts[1] == "api" and parts[2] in ("export", "captions"):
+            project = parts[3]
+            if not projects.ID.fullmatch(project) or not self.storage:
+                return self.reply({"error": "Not found"}, 404)
+            # Even an unsaved import can finish a queued render after restart.
+            folder = Path(self.storage) / project
+            if folder.is_symlink() or not folder.is_dir():
+                return self.reply({"error": "Not found"}, 404)
+            if parts[2] == "export":
+                return self.file(folder / "export.mp4", "video/mp4", True)
+            return self.file(folder / "export.srt", "application/x-subrip")
         if len(parts) == 6 and parts[1:3] == ["api", "clipper"] and parts[3] in self.jobs:
             job = self.jobs[parts[3]]
             batch, name = parts[4], parts[5]
@@ -268,11 +281,17 @@ class Handler(BaseHTTPRequestHandler):
                 ident=json.loads(self.rfile.read(size))["render_id"]
                 if not isinstance(ident,str) or not projects.ID.fullmatch(ident):
                     raise ValueError("Invalid render ID")
-                if path.endswith("/cancel"):
-                    RENDERS.cancel(ident,self.scope)
-                return self.reply(RENDERS.status(ident,self.scope))
+                try:
+                    if path.endswith("/cancel"):
+                        RENDERS.cancel(ident, self.scope)
+                    state = RENDERS.status(ident, self.scope)
+                except KeyError:
+                    state = main_render.previous_status(self.ledger, self.storage, ident)
+                return self.reply(state)
             except (ValueError,KeyError,TypeError):
                 return self.reply({"error":"Unknown render"},400)
+            except (sqlite3.Error, OSError):
+                return self.reply({"error":"Render storage temporarily unavailable"},503)
         if not LOCK.acquire(blocking=False):
             return self.reply({"error": "Another media operation is running"}, 409)
         try:
@@ -287,7 +306,7 @@ class Handler(BaseHTTPRequestHandler):
             return json.dumps(obj).encode(), status
 
         try:
-            if RENDERS.busy() and path != "/api/render":
+            if RENDERS.busy() and path not in ("/api/render", "/api/projects/list"):
                 return response({"error":"Render queue active; cancel or wait for completion"},409)
             size = int(self.headers.get("Content-Length", "0"))
             self.connection.settimeout(60)
@@ -379,7 +398,13 @@ class Handler(BaseHTTPRequestHandler):
                 brief=studio_pack.parse_pack(payload)
                 return response({"brief":brief,"director_prompt":studio_pack.director_prompt(brief)})
             if path == "/api/projects/list":
-                return response({"projects":projects.list_saved(Path(self.storage)), "persistent":self.server.persistent})
+                items = projects.list_saved(Path(self.storage))
+                outcomes = self.ledger.export_statuses() if self.ledger else {}
+                for item in items:
+                    item["render_status"] = outcomes.get(item["id"])
+                    export = Path(self.storage) / item["id"] / "export.mp4"
+                    item["has_export"] = export.is_file() and not export.is_symlink()
+                return response({"projects": items, "persistent": self.server.persistent})
             job_id = payload["id"]
             if not isinstance(job_id,str) or not projects.ID.fullmatch(job_id):
                 raise ValueError("Invalid project ID")
@@ -396,6 +421,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Project not found")
                 shutil.rmtree(folder)
                 self.jobs.pop(job_id,None)
+                RENDERS.forget(job_id, self.scope)
+                if self.ledger:
+                    self.ledger.forget_export(job_id)
                 return response({"deleted":True})
             job = self.jobs[job_id]
             if path == "/api/video/tracks/update":
@@ -576,68 +604,9 @@ class Handler(BaseHTTPRequestHandler):
                             ledger.finish(usage_id,outcome)
                 return response({"url":f"/api/clipper/{job_id}/{job['clip_batch']}/{index}.mp4"})
             if path == "/api/render":
-                selected = engine.validate_edits(payload["clips"], job["clips"], payload.get("edits", {}),payload.get("order"))
-                transition=transitions.validate(payload.get("transition"))
-                title_items=titles.validate(payload.get("titles",[]),job["metadata"]["duration"])
-                logo_asset=job["folder"]/"logo.png"
-                logo_settings=logos.validate(payload.get("logo"),logo_asset.is_file(),job["metadata"]["duration"])
-                pip_asset=job["folder"]/"pip.mp4"
-                pip_settings=pip_video.validate(payload.get("pip"),job.get("pip_meta") if pip_asset.is_file() else None,job["metadata"]["duration"])
-                cues = captions.validate(payload.get("cues", []), job["metadata"]["duration"])
-                mapped = captions.remap(cues, selected)
-                caption_mode = captions.validate_mode(payload.get("caption_mode", "soft"))
-                use_music = payload.get("use_music", False)
-                if type(use_music) is not bool:
-                    raise ValueError("Invalid music selection")
-                music_path = job["folder"] / "music.wav" if use_music else None
-                if music_path is not None and not music_path.is_file():
-                    raise ValueError("Import music first")
-                music_gain = music.validate_gain(payload.get("music_gain", .35))
-                source_gain = music.validate_gain(payload.get("source_gain", 1))
-                preset,framing,quality=payload.get("preset","original"),payload.get("framing","fit"),payload.get("quality","standard")
-                duration=sum(c["end"]-c["start"] for c in selected)
-                track_state=audio_tracks.validate(job,payload.get("audio_tracks",job.get("audio_tracks",[])),duration)
-                render_tracks=audio_tracks.resolve(job,track_state)
-                video_track_state=video_tracks.validate(job,payload.get("video_tracks",job.get("video_tracks",[])),duration)
-                render_video_tracks=video_tracks.resolve(job,video_track_state)
-                engine.validate_render_budget(preset,framing,duration,quality)
-                if self.policy:
-                    self.policy.render(preset,framing,quality,duration,job["metadata"],caption_mode,use_music or bool(render_tracks))
-                folder=job["folder"]
-                audio=job["metadata"]["audio"]
-                title_items=titles.for_output(title_items,duration)
-                title_ass=titles.to_ass(title_items) if title_items else None
-                def work(cancel,progress):
-                    temp=folder/"rendering.mp4"
-                    subtitle=folder/"rendering.srt"
-                    exported_srt=folder/"export.srt"
-                    try:
-                        if mapped:
-                            subtitle.write_text(captions.to_srt(mapped),encoding="utf-8")
-                        burn=captions.to_ass(mapped,caption_mode) if mapped and caption_mode!="soft" else None
-                        engine.render(source,temp,selected,audio,subtitle if mapped and caption_mode=="soft" else None,
-                                      music_path,music_gain,source_gain,burn_ass=burn,preset=preset,framing=framing,
-                                      quality=quality,cancel=cancel,progress=progress,title_ass=title_ass,logo_path=logo_asset if logo_settings["enabled"] else None,logo_position=logo_settings["position"],logo_size=logo_settings["size"],logo_opacity=logo_settings["opacity"],logo_start=logo_settings["start"],logo_end=logo_settings["end"],pip_path=pip_asset if pip_settings["enabled"] else None,pip_settings=pip_settings,transition=transition,audio_tracks=render_tracks,video_tracks=render_video_tracks)
-                        if cancel.is_set():
-                            raise Cancelled()
-                        temp.replace(folder/"export.mp4")
-                        if mapped:
-                            subtitle.replace(exported_srt)
-                        else:
-                            exported_srt.unlink(missing_ok=True)
-                        return {"url":"/api/export/"+job_id,"captions_url":"/api/captions/"+job_id if mapped else None}
-                    finally:
-                        temp.unlink(missing_ok=True)
-                        subtitle.unlink(missing_ok=True)
-                ledger=self.ledger
-                usage_id=ledger.reserve(job_id,"main",duration,self.request_limit) if ledger else None
-                try:
-                    ident=RENDERS.submit(job_id,work,on_finish=(lambda status:ledger.finish(usage_id,status)) if ledger else None,scope=self.scope)
-                except Exception:
-                    if ledger:
-                        ledger.finish(usage_id,"rejected")
-                    raise
-                return response({"render_id":ident},202)
+                render = main_render.MainRender(job, payload, self.policy)
+                ident = render.submit(RENDERS, self.ledger, self.scope, limit=self.request_limit, plan=self.plan)
+                return response({"render_id": ident}, 202)
             return response({"error": "Not found"}, 404)
         except capabilities.CapabilityDenied:
             return response({"error":"Operation exceeds workspace capabilities"},403)
@@ -648,6 +617,22 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             self.log_error("Media operation failed: %s", type(exc).__name__)
             return response({"error": "Media operation failed; check server logs and FFmpeg installation"}, 500)
+
+
+@contextmanager
+def exclusive_storage(root):
+    """The private ledger and render queue support one server per data root."""
+    import fcntl
+    descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise SystemExit("C4PCUT storage is already in use") from exc
+        yield
+    finally:
+        os.close(descriptor)
+
 
 if __name__ == "__main__":
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
@@ -675,7 +660,7 @@ if __name__ == "__main__":
         root=Path(root).resolve()
         root.mkdir(mode=0o700,parents=True,exist_ok=True)
     context=nullcontext(root) if root else tempfile.TemporaryDirectory(prefix="c4pcut-")
-    with context as storage:
+    with context as storage, exclusive_storage(storage):
         with ThreadingHTTPServer((BIND, 8765), Handler) as server:
             server.storage = storage
             server.owner_digest = digest
@@ -700,6 +685,8 @@ if __name__ == "__main__":
                 sandbox.limits(1);sandbox.network_isolated()
             except (ValueError,RuntimeError) as exc:
                 raise SystemExit(str(exc)) from exc
+            if server.persistent:
+                main_render.recover(server, RENDERS)
             print("C4PCUT media sandbox: "+json.dumps({k:v for k,v in sandbox.status().items() if k!="formats"}), flush=True)
             print("C4PCUT: http://" + HOST, flush=True)
             try:
@@ -707,4 +694,4 @@ if __name__ == "__main__":
             except KeyboardInterrupt:
                 pass
             finally:
-                RENDERS.shutdown()
+                RENDERS.shutdown(preserve_pending=server.persistent)
