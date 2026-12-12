@@ -1,10 +1,12 @@
 """Private single-user saved projects, using bounded manifests and fixed paths."""
 import json
+import logging
 import math
 import os
 import re
 import shutil
 import secrets
+import tempfile
 from pathlib import Path
 import engine
 import captions
@@ -135,8 +137,6 @@ def save(job, payload):
     logo_revision=secrets.token_hex(16) if (folder/"logo.png").is_file() else None
     pip_revision=secrets.token_hex(16) if pip_meta else None
     manifest={"pip_revision":pip_revision,"pip_meta":pip_meta,"logo_revision":logo_revision,"version":1,"metadata":job["metadata"],"clips":clips,"state":state,"music_revision":revision}
-    job["audio_tracks"]=state["audio_tracks"]
-    job["video_tracks"]=state["video_tracks"]
     raw=json.dumps(manifest,ensure_ascii=False,allow_nan=False).encode("utf-8")
     if len(raw)>MAX_MANIFEST:
         raise ValueError("Project manifest too large")
@@ -160,13 +160,21 @@ def save(job, payload):
             (folder/f"saved-logo-{logo_revision}.png").unlink(missing_ok=True)
         if pip_revision:(folder/f"saved-pip-{pip_revision}.mp4").unlink(missing_ok=True)
         raise
-    for old in folder.glob("saved-pip-*.mp4"):
-        if old.name!=f"saved-pip-{pip_revision}.mp4":old.unlink(missing_ok=True)
-    for old in folder.glob("saved-logo-*.png"):
-        if old.name!=f"saved-logo-{logo_revision}.png":old.unlink(missing_ok=True)
-    for old in folder.glob("saved-*.wav"):
-        if old.name!=f"saved-{revision}.wav":
-            old.unlink(missing_ok=True)
+    # The manifest is the commit point. Cleanup can be retried on the next save.
+    job["audio_tracks"] = state["audio_tracks"]
+    job["video_tracks"] = state["video_tracks"]
+    revisions = (
+        ("saved-pip-*.mp4", f"saved-pip-{pip_revision}.mp4"),
+        ("saved-logo-*.png", f"saved-logo-{logo_revision}.png"),
+        ("saved-*.wav", f"saved-{revision}.wav"),
+    )
+    for pattern, current in revisions:
+        for old in folder.glob(pattern):
+            if old.name != current:
+                try:
+                    old.unlink(missing_ok=True)
+                except OSError:
+                    logging.warning("Could not remove obsolete project media", exc_info=True)
     return state
 
 def read(folder):
@@ -195,44 +203,62 @@ def read(folder):
     data["state"]=validate_state(data["state"],clips,meta,revision is not None,logo_revision is not None,pip_meta,{"folder":folder,"metadata":meta})
     return data
 
+def _publish_media(folder, staging):
+    """Replace validated media under the server's media lock, undoing partial writes."""
+    changed = []
+    try:
+        for name, _ in MEDIA_FILES.values():
+            target = folder / name
+            replacement = staging / name
+            backup = staging / ("old-" + name)
+            if target.is_symlink():
+                raise ValueError("Invalid working media path")
+            if target.exists():
+                # Keep the prior bytes available to readers until the atomic replacement.
+                try:
+                    backup.hardlink_to(target)
+                except OSError:
+                    shutil.copyfile(target, backup)
+            if replacement.exists():
+                replacement.replace(target)
+            else:
+                target.unlink(missing_ok=True)
+            changed.append((target, backup))
+    except Exception:
+        for target, backup in reversed(changed):
+            if backup.exists():
+                backup.replace(target)
+            else:
+                target.unlink(missing_ok=True)
+        raise
+
 def restore(folder):
-    data=read(folder)
-    revision=data["music_revision"]
-    track=folder/"music.wav"
-    result={"folder":folder,"metadata":data["metadata"],"clips":data["clips"],"audio_tracks":data["state"].get("audio_tracks",[]),"video_tracks":data["state"].get("video_tracks",[])}
-    if revision:
-        tmp=folder/"restore-music.pending"
-        try:
-            shutil.copyfile(folder/f"saved-{revision}.wav",tmp)
-            analysis=music.analyze(tmp,data["metadata"]["duration"])
-            tmp.replace(track)
-            result["music_analysis"]=analysis
-        finally:
-            tmp.unlink(missing_ok=True)
-    else:
-        track.unlink(missing_ok=True)
-    logo_revision=data.get("logo_revision")
-    logo=folder/"logo.png"
-    if logo_revision:
-        tmp=folder/"restore-logo.pending"
-        try:
-            shutil.copyfile(folder/f"saved-logo-{logo_revision}.png",tmp)
-            logos.dimensions(tmp)
-            tmp.replace(logo)
-        finally:tmp.unlink(missing_ok=True)
-    else:logo.unlink(missing_ok=True)
-    pip_revision=data.get("pip_revision");asset=folder/"pip.mp4"
-    if pip_revision:
-        tmp=folder/"restore-pip.pending"
-        try:
-            shutil.copyfile(folder/f"saved-pip-{pip_revision}.mp4",tmp)
-            pip_meta=engine.probe(tmp)
-            if pip_meta["audio"] or max(pip_meta["width"],pip_meta["height"])>720 or pip_meta["duration"]>30.04:raise ValueError("Invalid saved secondary video")
-            pip_video.validate(data["state"]["pip"],pip_meta,data["metadata"]["duration"])
-            tmp.replace(asset);result["pip_meta"]=pip_meta
-        finally:tmp.unlink(missing_ok=True)
-    else:asset.unlink(missing_ok=True)
-    return result,data["state"]
+    data = read(folder)
+    state = data["state"]
+    duration = data["metadata"]["duration"]
+    result = {"folder": folder, "metadata": data["metadata"], "clips": data["clips"],
+              "audio_tracks": state["audio_tracks"], "video_tracks": state["video_tracks"]}
+    # A missing revision means removal. Defer removals too until all probes succeed.
+    with tempfile.TemporaryDirectory(dir=folder, prefix=".restore-", ignore_cleanup_errors=True) as directory:
+        staging = Path(directory)
+        if data.get("music_revision"):
+            track = staging / "music.wav"
+            shutil.copyfile(folder / f"saved-{data['music_revision']}.wav", track)
+            result["music_analysis"] = music.analyze(track, duration)
+        if data.get("logo_revision"):
+            logo = staging / "logo.png"
+            shutil.copyfile(folder / f"saved-logo-{data['logo_revision']}.png", logo)
+            logos.dimensions(logo)
+        if data.get("pip_revision"):
+            asset = staging / "pip.mp4"
+            shutil.copyfile(folder / f"saved-pip-{data['pip_revision']}.mp4", asset)
+            meta = engine.probe(asset)
+            if meta["audio"] or max(meta["width"], meta["height"]) > 720 or meta["duration"] > 30.04:
+                raise ValueError("Invalid saved secondary video")
+            pip_video.validate(state["pip"], meta, duration)
+            result["pip_meta"] = meta
+        _publish_media(folder, staging)
+    return result, state
 
 def list_saved(root):
     result=[]

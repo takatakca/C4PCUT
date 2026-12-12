@@ -6,6 +6,88 @@ import projects
 import engine
 
 class ProjectTests(unittest.TestCase):
+    def test_failed_save_keeps_working_tracks_and_saved_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "source.media").write_bytes(b"source")
+            (folder / "music.wav").write_bytes(b"saved track")
+            job = {"folder": folder, "metadata": {"duration": 4}}
+            projects.save(job, {"name": "Original"})
+            previous = projects.read(folder)
+            job["audio_tracks"] = [{"id": "a" * 64}]
+            job["video_tracks"] = [{"id": "b" * 64}]
+            (folder / "music.wav").write_bytes(b"working track")
+            with patch("projects.os.fsync", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    projects.save(job, {"name": "New revision"})
+            self.assertEqual(job["audio_tracks"], [{"id": "a" * 64}])
+            self.assertEqual(job["video_tracks"], [{"id": "b" * 64}])
+            self.assertEqual(projects.read(folder), previous)
+            self.assertEqual(len(list(folder.glob("saved-*.wav"))), 1)
+            self.assertFalse((folder / "project.pending").exists())
+
+    def test_obsolete_copy_cleanup_can_retry_after_manifest_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "source.media").write_bytes(b"source")
+            (folder / "music.wav").write_bytes(b"old music")
+            job = {"folder": folder, "metadata": {"duration": 4}}
+            projects.save(job, {"name": "First"})
+            old = next(folder.glob("saved-*.wav"))
+            (folder / "music.wav").write_bytes(b"new music")
+            with patch.object(Path, "unlink", side_effect=PermissionError("busy")), self.assertLogs(level="WARNING"):
+                projects.save(job, {"name": "Second"})
+            self.assertTrue(old.exists())
+            self.assertEqual(projects.read(folder)["state"]["name"], "Second")
+            projects.save(job, {"name": "Third"})
+            self.assertFalse(old.exists())
+            self.assertEqual(len(list(folder.glob("saved-*.wav"))), 1)
+
+    def test_late_probe_failure_keeps_all_working_media(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "source.media").write_bytes(b"source")
+            (folder / "pip.mp4").write_bytes(b"damaged saved video")
+            job = {"folder": folder, "metadata": {"duration": 4}, "pip_meta": {"duration": 2}}
+            projects.save(job, {"name": "PiP"})
+            for name in ("music.wav", "logo.png", "pip.mp4"):
+                (folder / name).write_bytes(b"unsaved " + name.encode())
+            before = {p.name: p.read_bytes() for p in folder.iterdir()}
+            with patch("projects.engine.probe", side_effect=ValueError("corrupt video")):
+                with self.assertRaisesRegex(ValueError, "corrupt video"):
+                    projects.restore(folder)
+            self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, before)
+
+    def test_failed_publication_rolls_back_replacements_and_removals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "source.media").write_bytes(b"source")
+            (folder / "music.wav").write_bytes(b"saved music")
+            (folder / "pip.mp4").write_bytes(b"saved video")
+            meta = {"duration": 2, "width": 64, "height": 64, "audio": False}
+            job = {"folder": folder, "metadata": {"duration": 4}, "pip_meta": meta}
+            saved = projects.save(job, {"name": "PiP"})
+            for name in ("music.wav", "logo.png", "pip.mp4"):
+                (folder / name).write_bytes(b"unsaved " + name.encode())
+            before = {p.name: p.read_bytes() for p in folder.iterdir()}
+            replace = Path.replace
+
+            def fail_last_replace(path, target):
+                if target == folder / "pip.mp4":
+                    raise OSError("video busy")
+                return replace(path, target)
+
+            with patch("projects.music.analyze", return_value={}), patch("projects.engine.probe", return_value=meta):
+                with patch.object(Path, "replace", fail_last_replace):
+                    with self.assertRaisesRegex(OSError, "video busy"):
+                        projects.restore(folder)
+                self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, before)
+                _, state = projects.restore(folder)
+            self.assertEqual(state, saved)
+            self.assertEqual((folder / "music.wav").read_bytes(), b"saved music")
+            self.assertEqual((folder / "pip.mp4").read_bytes(), b"saved video")
+            self.assertFalse((folder / "logo.png").exists())
+
     def test_roundtrip_and_saved_music_isolation(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);folder=root/("a"*32);folder.mkdir()

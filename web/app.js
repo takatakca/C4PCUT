@@ -572,6 +572,11 @@ function updateButtons() {
   for(const id of ["title-text","title-in","title-out","title-position","title-style"])$(id).disabled=busy||!job||!selected.size;
   $("studio-pack").disabled=busy||!job;
   $("clear-studio-brief").disabled=busy||!studioBrief;
+  const projectOption = $("saved-projects").selectedOptions[0];
+  const lastExport = $("last-export");
+  lastExport.hidden = accountInvalid || projectOption?.dataset.export !== "true";
+  if (lastExport.hidden) lastExport.removeAttribute("href");
+  else lastExport.href = "/api/export/" + projectOption.value;
   $("export-quality").disabled=busy;$("cancel-render").disabled=!activeRender;
   $("save-project").disabled=busy||!job;
   $("open-project").disabled=busy||!$("saved-projects").value||$("saved-projects").selectedOptions[0]?.dataset.saved!=="true";
@@ -746,7 +751,9 @@ $("render").addEventListener("click",()=>action(async()=>{
         const result=state.result;step(4,true);log("MP4 export complete");$("download").href=result.url;$("download").hidden=false;
         $("preview-export").hidden=false;
         if(result.captions_url){$("download-srt").href=result.captions_url;$("download-srt").hidden=false;}
-        connect(4,$("download"));break;
+        connect(4,$("download"));
+        await refreshProjects();
+        break;
       }
       if(state.status==="failed"||state.status==="cancelled"){log("Render "+state.status,state.status==="failed");break;}
       await new Promise(resolve=>setTimeout(resolve,600));
@@ -882,7 +889,15 @@ async function refreshProjects(){
   projectCount=data.projects.length;
   const select=$("saved-projects"), prior=select.value;
   select.replaceChildren(new Option("Saved projects",""));
-  for(const p of data.projects){const opt=new Option(p.name+(p.saved?" · "+format(p.duration):" (delete only)"),p.id);opt.dataset.saved=String(p.saved);select.add(opt);}
+  for (const project of data.projects) {
+    const detail = project.saved ? format(project.duration) : "unsaved";
+    const status = project.render_status === "accepted" ? "pending" : project.render_status;
+    const label = [project.name, detail, status].filter(Boolean).join(" · ");
+    const option = new Option(label, project.id);
+    option.dataset.saved = String(project.saved);
+    option.dataset.export = String(project.has_export);
+    select.add(option);
+  }
   if([...select.options].some(o=>o.value===prior))select.value=prior;
   $("storage-mode").textContent=data.persistent?"Persistent storage":"Session only — restart clears files";
   updateButtons();

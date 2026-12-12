@@ -162,9 +162,13 @@ def run():
                     expect(page.locator("#audio-track-current option")).to_have_count(3)
                     expect(page.locator(".audio-track-block")).to_have_count(2)
                     expect(page.locator("#preview-export")).not_to_be_visible()
+                    expect(page.locator("#last-export")).to_be_visible()
+                    self_url = page.locator("#last-export").get_attribute("href")
+                    assert self_url == page.locator("#download").get_attribute("href")
                     page.once("dialog",lambda dialog:dialog.accept())
                     page.locator("#delete-project").click()
                     expect(page.locator("#file")).to_be_enabled(timeout=15000)
+                    expect(page.locator("#last-export")).not_to_be_visible()
                     expect(page.locator("#usage-summary")).to_contain_text("0 s remaining")
                     # Combined editor: reordered output, undo/redo and project persistence.
                     reordered=root/"reorder.mp4"
