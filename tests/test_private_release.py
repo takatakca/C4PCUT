@@ -146,6 +146,16 @@ class PrivateReleaseSmoke(unittest.TestCase):
                     self.check_export(path, dimensions, frames)
                     self.assertEqual(self.request(result["captions_url"]).decode(), CAPTIONS)
 
+                batch = self.request("/api/clipper/suggest", {
+                    **project, "cues": cues, "style": "clean", "target": 15, "count": 1})
+                clipped = self.request("/api/clipper/render", {
+                    **project, "batch": batch["batch"], "index": 0, "cues": cues})
+                clip = root / "clip.mp4"
+                clip.write_bytes(self.request(clipped["url"]))
+                self.check_export(clip, (320, 180), 48)
+                self.request(clipped["url"], anonymous=True, expected=401)
+                self.assertEqual(self.request(result["url"]), exported)
+
             with owner_server(root, password) as self.process:
                 self.login()
                 listing = self.request("/api/projects/list", {})
@@ -156,7 +166,7 @@ class PrivateReleaseSmoke(unittest.TestCase):
                 state = self.request("/api/render/status", self.last_task)
                 self.assertEqual(state, {"status": "completed", "progress": 100, "result": result})
                 self.assertEqual(self.request(result["url"]), exported)
-                self.assertEqual(self.request("/api/usage")["attempted_seconds"], 4)
+                self.assertEqual(self.request("/api/usage")["attempted_seconds"], 6)
                 opened = self.request("/api/projects/open", project)
                 self.assertEqual(opened["clips"], clips)
                 for key, value in edit.items():

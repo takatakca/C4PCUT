@@ -69,3 +69,11 @@ Branche `feat/known-limits`, basée sur la PR nº 40. Aucune fusion vers `main`,
 La branche `feat/private-render-recovery` part de la nº 41. Sur stockage persistant, les rendus en attente reprennent avec leurs réglages validés et leur réservation initiale. Un encodage interrompu reste comptabilisé. La file privée utilise le registre local existant, avec une instance par répertoire de données. L’export du projet reste accessible par « Last MP4 ». La vérification automatisée du parcours propriétaire figure dans `tests/test_private_release.py`.
 
 La session annoncée sur la nº 41 traite les quotas disque et les règles réseau. Réconcilier les branches après revue. Le déploiement sur le VPS, la configuration de production et la fusion relèvent de Matt. Les résultats locaux et ceux de GitHub Actions couvrent les environnements de test. La certification LIVE exige encore une vérification sur l’instance privée autorisée.
+
+## 8. Encodage principal privé et passerelle — 12 décembre 2026
+
+La CI de la nº 42 est verte sur 5fd68f4f. La suite sur `feat/private-worker-gateway` sépare l’encodage principal dans un conteneur facultatif. Le test sur deux processus vérifie un vrai export avec pistes multiples. Les tests de passerelle et de concurrence utilisent du stockage temporaire et des identités synthétiques. Les résultats exacts de la CI figurent dans la discussion de la PR.
+
+Le parcours privé reste le seul prévu. Réconcilier avec les travaux distincts sur les quotas disque et les règles réseau. La revue de sécurité et de capacité du serveur doit couvrir les traitements encore effectués par l’API. Matt conserve les fusions, le déploiement, les accès au serveur, les paramètres commerciaux, les modèles locaux et l’autorisation de production. L’identité et la facturation V1 en service sont hors de cette vérification.
+
+Complément du 12 décembre — la CI 48934101005 a validé le rendu entre deux conteneurs privés. L’encodage Auto Clipper suit désormais le même chemin que l’export principal. Les tests locaux des quatre préréglages QHD et 4K sur une seconde synthétique ont produit 30 images décodées avec audio par format. Il reste à mesurer la capacité soutenue sur l’hôte de destination et à y vérifier l’isolation.

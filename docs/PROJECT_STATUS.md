@@ -216,3 +216,11 @@ La branche d’aperçu permet de lire le dernier MP4 rendu depuis l’éditeur. 
 La PR nº 41 a passé la CI 48901782693 sur f0d2b17e. Cette branche reprend les exports en attente sur le stockage persistant. Les tentatives déjà lancées restent comptabilisées en cas d’interruption. Le sélecteur de projets donne accès au dernier MP4 disponible après redémarrage. Une sauvegarde échouée conserve les pistes de travail et une erreur de réouverture déclenche la restauration des fichiers précédents.
 
 Les essais locaux couvrent les exports original et vertical, le décodage avec audio et sous-titres, la récupération des tâches en attente, les annulations et les échecs de publication. La fusion, la validation sur le VPS, les modèles IA et les décisions commerciales restent ouverts. Voir la discussion de la PR pour le résultat de la CI du dernier commit.
+
+## 12 décembre 2026 — encodage privé et vérifications de capacité
+
+La nº 42 a passé la CI 48933205376. La branche suivante ajoute un conteneur facultatif pour le rendu de la séquence principale. L’API conserve les décisions d’accès, le registre et la publication finale. Le traitement des imports, les analyses et Auto Clipper restent du côté de l’API.
+
+Un rendu avec plusieurs pistes entre deux processus a été décodé et les contrôles de la passerelle V3 ont réussi avec des identités temporaires. Le test de concurrence vérifie le plafond de trois tâches sur huit demandes, sans facturer de quota aux cinq demandes refusées. Ces essais courts ne mesurent pas la capacité du VPS. Les tests du socket nommé et de la configuration Compose requièrent un hôte compatible. La revue d’isolation, les limites du stockage, les modèles, V1 réel et la mise en service restent à confirmer. Voir la PR pour les résultats CI.
+
+La première CI de la nº 43 (48934101005) a validé le montage du socket en lecture seule et un export sous-titré entre conteneurs. L’encodage Auto Clipper utilise maintenant le même service quand il est configuré. Les propositions de clips et l’analyse restent dans l’API. Le lot de clips reste synchrone. L’export de la séquence principale et son statut sont conservés. Le test HTTP du serveur privé vérifie aussi le téléchargement du clip et le décompte après redémarrage.

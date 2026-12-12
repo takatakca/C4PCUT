@@ -1,0 +1,39 @@
+services:
+  c4pcut:
+    environment:
+      C4PCUT_WORKER_SOCKET: /run/c4pcut-worker/render.sock
+    volumes:
+      - c4pcut-worker-socket:/run/c4pcut-worker:ro
+    depends_on:
+      render-worker:
+        condition: service_healthy
+
+  render-worker:
+    build: .
+    command: ["python", "render_worker.py"]
+    user: "10001:10001"
+    network_mode: none
+    environment:
+      C4PCUT_RENDER_MAX_FILE_MB: "1024"
+    volumes:
+      - c4pcut-worker-socket:/run/c4pcut-worker
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 3g
+    cpus: 2.0
+    pids_limit: 128
+    tmpfs:
+      - /tmp:size=2147483648,mode=1777
+    healthcheck:
+      test: ["CMD", "test", "-S", "/run/c4pcut-worker/render.sock"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  c4pcut-worker-socket:

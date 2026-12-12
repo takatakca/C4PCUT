@@ -286,3 +286,20 @@
 - Échecs de sauvegarde et de réouverture couverts par des tests de régression. Les pistes de travail suivent la validation du manifeste. La réouverture valide les trois médias avant leur remplacement et revient aux fichiers précédents en cas d’erreur.
 - Vérifications privées sur serveur temporaire avec authentification, accès anonyme refusé, exports original et vertical, audio décodé et sous-titres français intégrés et séparés, redémarrage et comparaison des octets. Les 13 tests ciblés de rendu et de reprise et les 23 tests Node ont réussi. Résultat de la suite complète et de la CI à consigner sur la PR.
 - En attente de Matt pour la fusion, le déploiement privé, les accès, les autorisations de production, les valeurs commerciales et les modèles locaux. Les quotas disque et le réseau sont déjà attribués selon le commentaire de la nº 41.
+
+## 12 décembre 2026 — encodage séparé et contrôles privés
+
+- CI 48933205376 réussie sur la nº 42 à 5fd68f4f. Python 116 réussites et deux exclusions liées à l’hôte, Node 23/23, Docker privé et Chromium réussis.
+- Sur `feat/private-worker-gateway`, ajout d’un service d’encodage principal facultatif, sans réseau externe, données persistantes ni identifiants de compte. Le processus valide de nouveau les pistes et les coupes avant le rendu. Une réponse tronquée, un service absent ou une annulation préservent le MP4 précédent. Une publication interrompue est réconciliée avant la tentative suivante.
+- Vérification locale avec FFmpeg dans un autre processus sur une paire de sockets Unix, avec pistes audio et vidéo, logo, musique, incrustation et sous-titres intégrés. Tests de refus des tailles, identifiants et réponses invalides. Les tests de récupération vérifient aussi le cas d’un fichier de sortie disparu.
+- Passerelle V3 testée de l’émetteur Node au serveur Python avec deux identités synthétiques. Import, analyse, sauvegarde, réouverture, rendu et révocation contrôlés. Huit soumissions simultanées dans huit espaces ont produit trois MP4. Les cinq refus ont précédé la réservation de quota.
+- Suite locale sur cette branche, 126 tests Python réussis sur 129. Trois exclusions liées à l’hôte pour la socket nommée, Docker Compose et DASH. Node 23/23. Consulter la discussion GitHub pour les résultats de la CI.
+- Aucune fusion, aucun déploiement, aucun envoi de courriel. L’accès au VPS, la revue des branches, les valeurs commerciales, l’intégration réelle V1 et les modèles locaux restent à confirmer avec Matt.
+
+### 12 décembre 2026 — vérification Docker et Auto Clipper
+
+- CI 48934101005 de la nº 43 sur 41b2927b réussie. Python 127 réussites, 2 exclusions selon l’hôte, Node 23/23, Chromium et contrôle Docker avec deux conteneurs. Export réel de 0,5 seconde, relecture des sous-titres intégrés et vérification du montage en lecture seule.
+- Quatre exports courts via un processus séparé, QHD et 4K en paysage et portrait, tous à 30 images décodées avec son sur une seconde synthétique. Le plus grand pic mesuré sur un processus enfant était de 895 Mio. La mesure ne couvre ni la mémoire cumulée du service ni une charge prolongée sur le VPS.
+- Auto Clipper partage maintenant l’encodage isolé, sa validation et la gestion des erreurs. Les réglages de la séquence principale ne se propagent pas aux extraits. Tests locaux avec recadrage temporel, décalage des sous-titres, téléchargement authentifié et préservation de l’export principal. Vérification Docker étendue à un deuxième export de 0,6 seconde. Nouvelle CI à consulter sur la nº 43.
+
+- Référence canadienne revérifiée sur la fiche Apple du 12 décembre. Les deux paliers mensuels nommés correspondent au catalogue inactif. Les prix annuels restent à approuver. Chiffres et mesures des quatre formats dans docs/COMPETITOR_CAPCUT.md. Aucun montant modifié.
