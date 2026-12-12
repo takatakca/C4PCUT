@@ -195,3 +195,6 @@
 
 ## Video overlay tracks (PR #36)
 - Correction du test d'inventaire de la bibliothèque vidéo (patch ffprobe hors périmètre) et ajout d'un test de composition réelle combinant toutes les couches visuelles. Testé localement ; CI exacte en attente. Non déployé ; pas de production, facturation ni intégration V1 en direct. — Taktak
+
+## Cross-dissolve
+- Fourth transition mode implemented with source handles; duration and audio timing preserved. Verified locally with real FFmpeg pixel/frame-count tests, queued HTTP render and Chrome UI check. Global setting only, 30 fps normalization, no audio crossfade, monitor preview shows cuts. Exact CI pending. Per-cut transitions, rendered preview, worker isolation, live V1 billing and deployment remain outstanding. — Taktak

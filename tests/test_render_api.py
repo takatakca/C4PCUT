@@ -100,3 +100,42 @@ class RenderAPITests(unittest.TestCase):
                 httpd.server_close()
                 thread.join(timeout=5)
                 server.JOBS.pop(ident,None)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"FFmpeg required")
+    def test_queued_cross_dissolve_export_over_http(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);ident="c"*32;folder=root/ident;folder.mkdir();source=folder/"source.media"
+            engine.run(["ffmpeg","-nostdin","-y","-f","lavfi","-i","color=red:s=160x120:r=30:d=1.5","-f","lavfi","-i","color=blue:s=160x120:r=30:d=1.5",
+                        "-filter_complex","[0:v][1:v]concat=n=2:v=1:a=0[v]","-map","[v]","-c:v","libx264","-pix_fmt","yuv420p","-f","mp4",str(source)])
+            server.JOBS[ident]={"folder":folder,"metadata":engine.probe(source),"clips":[{"id":0,"start":.25,"end":1.25},{"id":1,"start":1.75,"end":2.75}]}
+            httpd=ThreadingHTTPServer(("127.0.0.1",0),server.Handler)
+            httpd.storage=d;httpd.persistent=False;httpd.ledger=Ledger(root,None)
+            thread=threading.Thread(target=httpd.serve_forever,daemon=True);thread.start()
+            q=RenderQueue()
+            def request(path,payload=None):
+                conn=http.client.HTTPConnection("127.0.0.1",httpd.server_port,timeout=5)
+                try:
+                    headers={"Host":server.HOST,"X-C4PCUT-Token":server.TOKEN}
+                    if payload is None:conn.request("GET",path,headers=headers)
+                    else:
+                        headers["Content-Type"]="application/json";conn.request("POST",path,json.dumps(payload),headers)
+                    response=conn.getresponse();return response.status,response.read()
+                finally:conn.close()
+            try:
+                with patch.object(server,"RENDERS",q):
+                    self.assertEqual(request("/api/render",{"id":ident,"clips":[0,1],"quality":"compact","transition":{"mode":"wipe","seconds":.6}})[0],400)
+                    code,data=request("/api/render",{"id":ident,"clips":[0,1],"quality":"compact","transition":{"mode":"dissolve","seconds":.6}})
+                    self.assertEqual(code,202,data)
+                    task=json.loads(data)["render_id"];deadline=time.monotonic()+20
+                    while True:
+                        state=json.loads(request("/api/render/status",{"render_id":task})[1])
+                        if state["status"] in ("completed","failed","cancelled"):break
+                        self.assertLess(time.monotonic(),deadline);time.sleep(.05)
+                    self.assertEqual(state["status"],"completed",state)
+                    out=folder/"export.mp4"
+                    self.assertAlmostEqual(engine.probe(out)["duration"],2,delta=.1)
+                    raw=subprocess.run(["ffmpeg","-v","error","-ss","1.0","-i",str(out),"-frames:v","1","-vf","scale=1:1","-f","rawvideo","-pix_fmt","rgb24","-"],check=True,capture_output=True).stdout
+                    self.assertTrue(70<raw[0]<190 and 70<raw[2]<190,tuple(raw[:3]))
+            finally:
+                q.shutdown();httpd.shutdown();httpd.server_close();thread.join(timeout=5);server.JOBS.pop(ident,None)
