@@ -55,3 +55,23 @@ Run `python tests/test_private_release.py -v` on a development or CI host with F
 A single process holds the persistent data directory lock. Waiting main exports are recorded in the existing private usage database alongside the attempt reservation. Keep the database and all media together during backups. On restart the server validates each waiting request against its workspace, media, configured plan and duration. Rejected recovery attempts appear as failed. Already claimed renders count as interrupted, retain their original attempt and require an explicit new render to try again. The status endpoint returns failed with reason interrupted for those IDs. Selecting a project exposes its last available MP4, including exports from unsaved imports. The link can refer to the preceding successful render if the latest attempt failed.
 
 A clean shutdown cancels the active encode and retains waiting jobs on persistent storage. Temporary storage still expires with the process. The queue serves one host. Separate worker hosts, container egress policy and volume capacity still require their own verification.
+
+## Optional isolated main encoder
+
+For a private installation, append `-f compose.worker.yaml` to the Compose file list after the owner and persistence overlays. Keep the SSH tunnel and loopback binding. Validate with `docker compose -f compose.yaml -f compose.persist.yaml -f compose.owner.yaml -f compose.worker.yaml config --quiet` so resolved credentials stay out of logs. Never share a socket volume across separate installations.
+
+The API stays responsible for authentication, validation, the queue, usage and publication. When `C4PCUT_WORKER_SOCKET` is configured, the main encoder must use that private Unix socket. Connection failure ends the attempt, keeps the preceding export and consumes the existing reservation. Removing the overlay restores local encoding for future attempts. It does not automatically retry failed work.
+
+The worker has a separate 2 CPU / 3 GiB budget, no external network, no published port, no owner credentials and no project volume. Only its socket directory is mounted on the API side, read-only. Both processes run as UID 10001. The image prepares the directory with mode 0700 for first use. A mismatched directory mode stops worker startup. Check that the socket has mode 0600 and that the API can connect. A socket health check alone does not prove an encode succeeds.
+
+Only the edit state, source and referenced assets cross the socket. The worker revalidates its own copies. Files are streamed in bounded chunks to a per-request temporary directory. The worker overlay caps output at 1024 MiB within its 2 GiB tmpfs. Memory pressure or low disk space on the API side can still end an attempt. Closing the client connection stops an active encode. The API checks the result before publishing the MP4 and subtitle. Keep enough host capacity for both services.
+
+Run the following on an isolated development host with Docker Compose and a fresh test project name. It exercises a disposable API process with local encoding disabled and verifies a trimmed movie and embedded captions. This test uses no stored credentials, production data or published port.
+
+    export COMPOSE_PROJECT_NAME=c4pcut-worker-ci
+    export COMPOSE_FILE=compose.yaml:compose.worker.yaml
+    docker compose build
+    docker compose run --rm -T c4pcut python - < integration/worker_smoke.py
+    docker compose down
+
+Scope is one main encode at a time. Import, analysis, thumbnail generation, probes and Auto Clipper processing still run in the API container under the existing media controls. Verify their isolation, storage quotas, egress, real hardware capacity and account integration separately before any public release.

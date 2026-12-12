@@ -193,3 +193,29 @@ class RenderRecoveryTests(unittest.TestCase):
         server.Handler.file(handler, movie, "video/mp4", True)
         self.assertEqual(headers["Content-Length"], "3")
         self.assertEqual(handler.wfile.getvalue(), b"old")
+
+    def test_missing_artifact_invalidates_historical_success(self):
+        folder = self.job("b")["folder"]
+        ident = self.ledger.reserve(folder.name, "main", 1, snapshot="{}", captions=True)
+        self.ledger.claim(ident)
+        self.ledger.finish(ident, "completed")
+        (folder / "export.mp4").write_bytes(b"video")
+        state = main_render.previous_status(self.ledger, self.root, ident)
+        self.assertEqual(state["reason"], "missing_output")
+        self.assertIsNone(state["result"])
+
+    def test_failed_rollback_is_retried_before_next_encode(self):
+        job = self.job("c")
+        folder = job["folder"]
+        (folder / "export.mp4").write_bytes(b"original")
+        (folder / "export.srt").write_bytes(b"new")
+        (folder / "previous.srt").write_bytes(b"original")
+        (folder / "rendering.mp4").write_bytes(b"partial")
+        (folder / "publishing").touch()
+        render = main_render.MainRender(job, {"clips": [0]}, None)
+        with patch.object(render, "encode", side_effect=ValueError("invalid media")):
+            with self.assertRaises(ValueError):
+                render.render(threading.Event(), lambda p: None)
+        self.assertEqual((folder / "export.srt").read_bytes(), b"original")
+        self.assertEqual((folder / "export.mp4").read_bytes(), b"original")
+        self.assertFalse((folder / "publishing").exists())

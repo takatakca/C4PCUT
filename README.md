@@ -141,3 +141,7 @@ Audio archive: up to four normalized stereo WAV soundtracks, 160 MiB aggregate p
 Multitrack audio V1 backend: up to four archived WAV tracks can be mixed at independent output-timeline start times with source in-points, durations, gain and mute. Overlapping tracks are mixed during FFmpeg export, including projects whose source video has no audio. Project references are persisted and prevent deleting in-use library assets.
 
 Video overlay tracks V1: up to four archived silent MP4s can be placed simultaneously on the output timeline with independent start, source in-point, duration, corner, size and visibility. Overlays are composited during FFmpeg export and previewed in the program monitor. Project references prevent deleting assets still used by current or saved timelines.
+
+### Optional private encoder
+
+`compose.worker.yaml` moves main timeline encoding into a separate container. The worker accepts a private Unix socket, receives no owner credentials or project mount and uses Docker network mode `none`. A missing configured worker fails the attempt and preserves the previous export. Import, analysis, media probes and Auto Clipper still run in the API container. See [private deployment and isolated encoder checks](docs/DEPLOYMENT.md#optional-isolated-main-encoder).
