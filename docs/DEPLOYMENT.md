@@ -1,34 +1,59 @@
 # Private VPS release candidate
 This is a single-user prototype, not a public SaaS. Do not attach a public Coolify domain or reverse proxy. No staging required; deploy only as a private owner-access container, isolated from existing TAKATAK apps. This package has no cloud billing integration.
 
-## On the authorized VPS
-Check available memory, disk and whether port 8765 is already occupied. Clone the repository (or use an existing clean checkout), checkout the verified release commit from main, and run:
+## Sur le VPS privé confirmé
 
-    docker compose config
-    docker compose up -d --build
-    docker compose ps
-    curl --fail http://127.0.0.1:8765/healthz
+Cette procédure s’applique à un hôte déjà identifié et autorisé pour C4PCUT. Le dépôt ne désigne aucun hôte VPS ni application Coolify. Ne pas choisir une cible par approximation, ajouter un domaine public ou reprendre les volumes d’une autre application.
 
-Connect from your workstation using an existing authorized SSH login:
+1. Utiliser une copie de travail dédiée et propre au commit de mise en service approuvé. Relever le SHA complet avec `git rev-parse HEAD` et la CI correspondante.
+2. Vérifier la disponibilité du port 8765, le budget mémoire et disque du serveur, le volume de données dédié et les sauvegardes. Le volume de données Compose n’a pas de quota de stockage intégré.
+3. Utiliser la configuration propriétaire déjà provisionnée. Si elle est indisponible, arrêter avant le lancement. Éviter d’imprimer les valeurs résolues de Compose, les secrets ou les variables d’environnement dans les preuves.
+4. Garder le même nom de projet et les quatre fichiers Compose pour les opérations. Le fichier Compose de base seul sert à l’essai local. Il ne configure ni authentification propriétaire, ni persistance de projets, ni worker isolé.
 
-    ssh -N -L 8765:127.0.0.1:8765 USER@YOUR_VPS
+Valider la configuration avant le lancement. Exécuter la commande de lancement uniquement sur la cible privée autorisée.
 
-Open http://127.0.0.1:8765 locally. Import a short owned video, analyze it, export an original and a vertical clip, play both and verify dimensions/audio/captions. No passwords or keys in GitHub. The container is non-root, has a read-only root filesystem, a bounded temporary filesystem, and CPU/memory limits. Media and jobs are ephemeral and lost on restart; the 2 GiB temporary filesystem may fill on large batches. The standard image does not install Whisper or Ollama. Do not upload untrusted third-party media to this prototype.
+```sh
+export COMPOSE_PROJECT_NAME=c4pcut-private
+export COMPOSE_FILE=compose.yaml:compose.persist.yaml:compose.owner.yaml:compose.worker.yaml
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+docker compose port c4pcut 8765
+curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8765/healthz
+```
 
-## Rollback
-Download required exports first. Run docker compose down to remove the service; no other application is changed.
+Pour une installation C4PCUT déjà identifiée, utiliser son nom de projet confirmé à la place de l’exemple. L’adresse publiée doit être `127.0.0.1:8765` et la sonde doit retourner HTTP 200 avec `{"status":"ok","mode":"private-local"}`. La sonde `/healthz` ne contient pas de SHA. Relever le commit de la copie utilisée pour la construction et les identifiants des deux images effectivement lancées.
+
+```sh
+git rev-parse HEAD
+docker inspect --format '{{.Name}} {{.Image}}' "$(docker compose ps -q c4pcut)" "$(docker compose ps -q render-worker)"
+```
+
+### Vérifier via le tunnel
+
+Utiliser un accès SSH existant et autorisé vers l’hôte confirmé. Conserver le port local 8765 pour les vérifications d’origine de l’éditeur.
+
+```sh
+ssh -N -L 8765:127.0.0.1:8765 USER@YOUR_VPS
+```
+
+Vérifier que le service est inaccessible hors du tunnel. Par le tunnel, vérifier l’authentification propriétaire et le refus des accès anonymes à la session et aux médias. Sur des médias de test, importer, analyser, sauvegarder, rouvrir, exporter et relire un MP4 original et un MP4 vertical. Contrôler le son, les sous-titres et la durée. Vérifier que le worker n’a ni réseau ni montage des projets, et que l’API monte le répertoire du socket en lecture seule. Vérifier la persistance et la restauration sur un volume de test. Voir la [liste de contrôle VPS](https://github.com/takatakca/C4PCUT/pull/43#issuecomment-7655790824). L’image standard n’installe ni Whisper ni Ollama.
+
+## Retour arrière
+
+Préserver les volumes de données et de socket. Arrêter le service privé en utilisant le même nom de projet Compose et les mêmes fichiers. Avant de réutiliser une image antérieure approuvée, vérifier sa compatibilité avec la sauvegarde, ses protections réseau et média, puis valider la restauration sur un volume séparé. Le retour arrière ne nécessite pas de supprimer les volumes.
 
 ## Before public SaaS
 Require authentication and workspace ownership enforcement for every resource; media sandboxing and network egress controls, disk quotas, persistent storage, durable worker queue, cancellation and job limits, security/load review, TLS, account/billing integration and real model validation. Public deployment is not approved by this package.
 
-## Optional persistent project storage
-For a private owner-only deployment, use `docker compose -f compose.yaml -f compose.persist.yaml up -d --build`. This creates a named volume at /data. Explicit Save stores the edit manifest and soundtrack snapshot; sources and exports remain on disk until deletion. This volume is NOT size-limited by Compose; monitor available space, back it up and use a dedicated quota-limited filesystem before larger workloads. Do not run `down -v` unless deliberately deleting project data. Default Compose without the overlay remains ephemeral. No public access is supported.
+## Persistent project storage for the private VPS
+The private VPS procedure includes the persistence overlay, which creates a named volume at /data. Explicit Save stores the edit manifest and soundtrack snapshot; sources and exports remain on disk until deletion. This volume is NOT size-limited by Compose; monitor available space, back it up and use a dedicated quota-limited filesystem before larger workloads. Do not run `down -v` unless deliberately deleting project data. Default Compose without the overlay remains ephemeral. No public access is supported.
 
 ## Render resource limits
-The private main export queue runs one FFmpeg process at a time. With persistent storage, waiting exports resume on startup using their accepted edits and existing quota reservations. Stop or finish active encodes before planned maintenance. QHD/4K presets are CPU intensive and limited to 120/60 seconds respectively. The default 2 CPU / 3 GiB container limit is deliberately conservative and may fail on demanding sources; verify available capacity before changing limits. No public worker isolation or quota accounting yet.
+The private main export queue runs one FFmpeg process at a time. With persistent storage, waiting exports resume on startup using their accepted edits and existing quota reservations. Stop or finish active encodes before planned maintenance. QHD/4K presets are CPU intensive and limited to 120/60 seconds respectively. The default 2 CPU / 3 GiB container limit is deliberately conservative and may fail on demanding sources; verify available capacity before changing limits. The private worker and render-attempt ledger do not provide public multi-tenant isolation or storage quotas.
 
 ## Owner access protection
-Use the owner overlay for an authenticated private instance, through an SSH tunnel only. From the authorized VPS shell, provision a unique random password of at least 24 characters without committing or pasting it into shared logs, export C4PCUT_OWNER_PASSWORD, then use `docker compose -f compose.yaml -f compose.persist.yaml -f compose.owner.yaml up -d --build`. Browser credentials: user `owner`, your provisioned password. The secret is available to the Docker administrator; use a trusted host and protect backups. Health checks remain anonymous but expose no project data. Local-only default configuration is unchanged. Basic authentication is not SSO, tenant isolation, a public TLS configuration, or billing; do not expose the port publicly. CSP prohibits framing the editor; future Studio integration must use a separate authorized navigation or a reviewed integration contract.
+Use the owner overlay for an authenticated private instance, through an SSH tunnel only. Use the approved VPS process to provision a unique random password of at least 24 characters and make C4PCUT_OWNER_PASSWORD available to Compose without committing it or writing it to shared logs. When it has been provisioned, use the four Compose files in the private VPS procedure above. Browser credentials: user `owner`, your provisioned password. The secret is available to the Docker administrator; use a trusted host and protect backups. Health checks remain anonymous but expose no project data. Local-only default configuration is unchanged. Basic authentication is not SSO, tenant isolation, a public TLS configuration, or billing; do not expose the port publicly. CSP prohibits framing the editor; future Studio integration must use a separate authorized navigation or a reviewed integration contract.
 
 ## Optional render-attempt quota
 Set C4PCUT_MONTHLY_RENDER_SECONDS to an explicitly chosen nonnegative integer and add compose.quota.yaml to the private Compose command. The default is unlimited attempt seconds, not unlimited server capacity. The SQLite ledger follows /data when persistence is enabled. Run only one instance per storage root; interrupted attempts remain counted. No external billing or customer quotas are connected.
