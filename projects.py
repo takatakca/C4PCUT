@@ -182,13 +182,17 @@ def read(folder):
     if not path.is_file() or path.stat().st_size>MAX_MANIFEST or not (folder/"source.media").is_file():
         raise ValueError("Missing or invalid saved project")
     data=json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data,dict):
+        raise ValueError("Invalid project manifest")
     if data.get("version")!=1:
         raise ValueError("Unsupported project version")
-    meta=data["metadata"]
-    duration=meta["duration"]
-    if type(duration) not in (int,float) or not math.isfinite(duration) or not 0<duration<=engine.MAX_DURATION:
+    meta=data.get("metadata")
+    if not isinstance(meta,dict) or not isinstance(data.get("state"),dict):
+        raise ValueError("Invalid project metadata or state")
+    duration=meta.get("duration")
+    if type(duration) not in (int,float) or not 0<duration<=engine.MAX_DURATION:
         raise ValueError("Invalid project duration")
-    clips=validate_segments(data["clips"],duration)
+    clips=validate_segments(data.get("clips"),duration)
     revision=data.get("music_revision")
     if revision is not None and (not isinstance(revision,str) or not ID.fullmatch(revision) or not (folder/f"saved-{revision}.wav").is_file()):
         raise ValueError("Missing saved soundtrack")

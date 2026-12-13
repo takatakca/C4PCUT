@@ -7,6 +7,19 @@ import engine
 import json
 
 class CaptionTests(unittest.TestCase):
+    def test_blank_separator_runs_preserve_multiline_cues_and_timing(self):
+        expected = [{"start": 0, "end": 1, "text": "Bonjour\nMontréal"},
+                    {"start": 1, "end": 2, "text": "Salut"}]
+        for separator in ("\r\n\r\n\r\n", "\r\n \t\r\n\t\r\n", "\n\n\n\n\n"):
+            with self.subTest(separator=separator):
+                raw = ("\ufeff1\r\n00:00:00,000 --> 00:00:01,000\r\nBonjour\r\nMontréal"
+                       + separator + "2\r\n00:00:01,000 --> 00:00:02,000\r\nSalut\r\n")
+                cues = captions.parse_srt(raw, 2)
+                self.assertEqual(cues, expected)
+                self.assertEqual(captions.parse_srt(captions.to_srt(cues), 2), expected)
+        with self.assertRaises(ValueError):
+            captions.parse_srt("00:00:00,000 --> 00:00:01,000\nSalut\n\n\n2\nBroken", 2)
+
     def test_parse_and_remap(self):
         cues = captions.parse_srt("1\n00:00:01,000 --> 00:00:05,000\nHello\n\n2\n00:00:06,000 --> 00:00:07,000\nSalut\n", 8)
         mapped = captions.remap(cues, [{"start":2,"end":3},{"start":6,"end":8}])

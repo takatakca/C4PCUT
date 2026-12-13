@@ -303,3 +303,9 @@
 - Auto Clipper partage maintenant l’encodage isolé, sa validation et la gestion des erreurs. Les réglages de la séquence principale ne se propagent pas aux extraits. Tests locaux avec recadrage temporel, décalage des sous-titres, téléchargement authentifié et préservation de l’export principal. Vérification Docker étendue à un deuxième export de 0,6 seconde. Nouvelle CI à consulter sur la nº 43.
 
 - Référence canadienne revérifiée sur la fiche Apple du 12 décembre. Les deux paliers mensuels nommés correspondent au catalogue inactif. Les prix annuels restent à approuver. Chiffres et mesures des quatre formats dans docs/COMPETITOR_CAPCUT.md. Aucun montant modifié.
+
+### 12 décembre 2026 — projets restaurés et import SRT
+
+- Sur la base `c2ee9bcb0037`, un fichier `project.json` contenant `null` a fait échouer la liste HTTP de tous les projets avec un statut 500. Des lignes vides successives dans un SRT ont aussi provoqué un refus à l’import. Les trois tests de régression ont reproduit les erreurs avant modification.
+- Après correction, les trois tests ciblés passent en local. Six formes de manifeste invalide sont signalées sans modifier les fichiers de travail ni le dernier export. La liste répond 200, l’ouverture du projet illisible 400 et celle du projet valide 200. Les trois variantes SRT conservent texte multiligne et minutage après réexport.
+- La [procédure privée de la nº 44](https://github.com/takatakca/C4PCUT/pull/44#issuecomment-7664254597) référence la version de base. Pour une nouvelle version, relever ses propres empreintes et sa CI. Aucun déploiement effectué.

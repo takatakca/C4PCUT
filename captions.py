@@ -41,7 +41,7 @@ def parse_srt(raw, duration):
     cues = []
     if not raw:
         return cues
-    for block in re.split(r"\n[ \t]*\n", raw):
+    for block in re.split(r"\n(?:[ \t]*\n)+", raw):
         lines = block.splitlines()
         if lines and lines[0].strip().isdigit():
             lines = lines[1:]

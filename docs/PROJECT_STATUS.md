@@ -224,3 +224,9 @@ La nº 42 a passé la CI 48933205376. La branche suivante ajoute un conteneur fa
 Un rendu avec plusieurs pistes entre deux processus a été décodé et les contrôles de la passerelle V3 ont réussi avec des identités temporaires. Le test de concurrence vérifie le plafond de trois tâches sur huit demandes, sans facturer de quota aux cinq demandes refusées. Ces essais courts ne mesurent pas la capacité du VPS. Les tests du socket nommé et de la configuration Compose requièrent un hôte compatible. La revue d’isolation, les limites du stockage, les modèles, V1 réel et la mise en service restent à confirmer. Voir la PR pour les résultats CI.
 
 La première CI de la nº 43 (48934101005) a validé le montage du socket en lecture seule et un export sous-titré entre conteneurs. L’encodage Auto Clipper utilise maintenant le même service quand il est configuré. Les propositions de clips et l’analyse restent dans l’API. Le lot de clips reste synchrone. L’export de la séquence principale et son statut sont conservés. Le test HTTP du serveur privé vérifie aussi le téléchargement du clip et le décompte après redémarrage.
+
+## 12 décembre 2026 — procédure privée et vérification de restauration
+
+Les PR nº 38 à 44 sont fusionnées. La [CI de main à c2ee9bcb0037](https://github.com/takatakca/C4PCUT/actions/runs/49054956563) a réussi. Sur la branche de correction, les tests locaux confirment qu’un manifeste illisible ne masque plus les autres projets dans les cas vérifiés. L’import SRT accepte les séparateurs composés de plusieurs lignes vides et continue de refuser les blocs mal formés.
+
+Le dossier de la nº 44 distingue les images de CI des images à construire sur l’hôte privé. La cible VPS ou l’application Coolify et la voie d’accès autorisée restent à identifier. Aucune preuve LIVE à ce stade.
