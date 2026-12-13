@@ -1,5 +1,11 @@
 # Finalisation — état vérifié et blocages (2026-12-06)
 
+## État après fusion — 12 décembre 2026
+
+Les PR #38 à #43 ont été intégrées dans l’ordre. Le commit vérifié en CI est `054128d71f9f3874edaf55ed25e7280edc3993cb`. La [CI finale](https://github.com/takatakca/C4PCUT/actions/runs/49016716823) a réussi. Python, 128 réussis et deux ignorés selon les capacités de l’hôte. Node 23/23. Docker privé, Chromium et encodage isolé réussis. Les six CI après fusion ont réussi leurs 12 tâches.
+
+L’accès au VPS privé reste le point bloquant. Les notes ne donnent ni hôte ni identifiant d’application Coolify C4PCUT. Le service doit rester sur le port 8765 en boucle locale, via un tunnel SSH autorisé. Aucune mise en service ni preuve LIVE obtenue. Voir le [bilan de fusion](https://github.com/takatakca/C4PCUT/pull/43#issuecomment-7658440771) et la [procédure VPS](DEPLOYMENT.md). Les sections suivantes conservent l’historique antérieur aux fusions.
+
 Ordre de Matt du 2026-12-06 : finaliser, tout LIVE et fonctionnel, rapporter seulement du vérifié. Ce document sépare ce qui a été **vérifié en exécution réelle** de ce qui **ne peut pas être terminé sans le propriétaire**.
 
 ## 1. Blocage de fusion de la PR #36 — résolu
