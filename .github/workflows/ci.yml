@@ -31,14 +31,18 @@ jobs:
           exit 1
       - if: always()
         run: docker compose down
-      - name: Test isolated worker over a fresh private socket volume
+      - name: Test full private release with isolated worker and persistence
         env:
-          COMPOSE_FILE: compose.yaml:compose.worker.yaml
+          COMPOSE_FILE: compose.yaml:compose.persist.yaml:compose.owner.yaml:compose.worker.yaml
           COMPOSE_PROJECT_NAME: c4pcut-worker-ci
+          C4PCUT_OWNER_PASSWORD: ci-synthetic-password-not-for-production
         run: |
           trap 'docker compose down' EXIT
-          docker compose build
-          docker compose run --rm -T c4pcut python - < integration/worker_smoke.py
+          docker compose config --quiet
+          docker compose up -d --build --wait --wait-timeout 120
+          test "$(docker compose port c4pcut 8765)" = "127.0.0.1:8765"
+          docker compose exec -T c4pcut python - < integration/worker_smoke.py
+          python integration/private_compose_smoke.py
 
   browser:
     runs-on: ubuntu-24.04
