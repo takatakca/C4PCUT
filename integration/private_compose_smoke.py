@@ -682,7 +682,6 @@ def main():
                 "Original ledger changed")
         print("Original CI volume: project, media and quota intact after separate restore")
         verify_high_resolution_series(scratch, request)
-        verify_queue_saturation_and_cancel(scratch, request)
         active_project, pending_project = verify_queue_saturation_and_cancel(scratch, request)
         verify_pending_render_recovery(scratch, request, login, active_project, pending_project)
 
