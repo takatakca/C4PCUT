@@ -119,6 +119,115 @@ print('Restored volume: archive, SQLite ledger, project reopen and three file ha
 
 
 
+def verify_high_resolution_series(scratch, request):
+    """Bounded repeated render qualification on the disposable CI stack only."""
+    require(os.environ.get("GITHUB_ACTIONS") == "true" and
+            os.environ.get("COMPOSE_PROJECT_NAME") == "c4pcut-worker-ci",
+            "Capacity check is CI-only")
+    duration = 12
+    rounds = 2
+    cases = (("landscape_qhd", 2560, 1440), ("vertical_qhd", 1440, 2560),
+             ("landscape_4k", 3840, 2160), ("vertical_4k", 2160, 3840))
+    source = Path(scratch) / "capacity-source.mp4"
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                    f"testsrc2=size=640x360:rate=30:duration={duration}", "-f", "lavfi", "-i",
+                    f"sine=frequency=440:duration={duration}", "-c:v", "libx264",
+                    "-threads", "2", "-pix_fmt", "yuv420p", "-c:a", "aac", str(source)],
+                   check=True, timeout=60)
+    project = {"id": json.loads(request("/api/import", source.read_bytes()))["id"]}
+    clips = json.loads(request("/api/analyze", project))["clips"]
+    selected = [clip["id"] for clip in clips]
+    cues = [{"start": 0.25, "end": duration - 0.25, "text": "Capacity CI"}]
+    before_usage = json.loads(request("/api/usage"))["attempted_seconds"]
+
+    def docker(*args):
+        return subprocess.check_output(["docker", *args], cwd=ROOT, text=True, timeout=20).strip()
+
+    containers = {name: docker("compose", "ps", "-q", name)
+                  for name in ("c4pcut", "render-worker")}
+    require(all(value and "\n" not in value for value in containers.values()),
+            "Expected one API and one worker")
+
+    def resources(cid):
+        state = json.loads(docker("inspect", "-f", "{{json .State}}", cid))
+        restarts = int(docker("inspect", "-f", "{{.RestartCount}}", cid))
+        peak = int(docker("exec", cid, "cat", "/sys/fs/cgroup/memory.peak"))
+        limit = int(docker("exec", cid, "cat", "/sys/fs/cgroup/memory.max"))
+        events = dict(line.split() for line in docker("exec", cid, "cat",
+                                                       "/sys/fs/cgroup/memory.events").splitlines())
+        require(state["Running"] and not state["OOMKilled"], "Container unhealthy or OOM killed")
+        require(limit == 3 * 1024**3 and peak < limit, "Unexpected memory limit or exhausted budget")
+        return {"peak_bytes": peak, "limit_bytes": limit,
+                "oom": int(events["oom"]), "oom_kill": int(events["oom_kill"]),
+                "restarts": restarts}
+
+    baseline = {name: resources(cid) for name, cid in containers.items()}
+    previous = None
+    for series in range(1, rounds + 1):
+        for preset, width, height in cases:
+            start = time.monotonic()
+            task = json.loads(request("/api/render", {**project, "clips": selected,
+                                                      "cues": cues, "preset": preset},
+                                      expected=202))
+            deadline = start + 180
+            while time.monotonic() < deadline:
+                status = json.loads(request("/api/render/status", {"render_id": task["render_id"]}))
+                if status["status"] == "completed":
+                    break
+                require(status["status"] in ("queued", "running"), f"{preset}: render failed")
+                time.sleep(.3)
+            else:
+                raise RuntimeError(f"{preset}: render timed out")
+            elapsed = time.monotonic() - start
+            result = status["result"]
+            data = request(result["url"])
+            digest = hashlib.sha256(data).hexdigest()
+            require(digest != previous, f"{preset}: stale previous export")
+            previous = digest
+            file = Path(scratch) / "capacity-output.mp4"
+            file.write_bytes(data)
+            probe = json.loads(subprocess.check_output(
+                ["ffprobe", "-v", "error", "-threads", "2", "-count_frames", "-show_entries",
+                 "stream=codec_type,width,height,nb_read_frames:format=duration",
+                 "-of", "json", str(file)], timeout=90))
+            video = next(s for s in probe["streams"] if s["codec_type"] == "video")
+            frames = int(video["nb_read_frames"])
+            require((video["width"], video["height"], frames) == (width, height, duration * 30),
+                    f"{preset}: dimensions or frame count")
+            require(abs(float(probe["format"]["duration"]) - duration) < .1,
+                    f"{preset}: duration mismatch")
+            audio = subprocess.check_output(
+                ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "2", "-i", str(file),
+                 "-map", "0:v", "-f", "null", "-", "-map", "0:a", "-ac", "1", "-ar", "8000",
+                 "-f", "u8", "-"], timeout=90)
+            require(len(audio) >= duration * 8000 - 800 and max(audio) - min(audio) > 8,
+                    f"{preset}: missing audio")
+            embedded = subprocess.check_output(
+                ["ffmpeg", "-nostdin", "-v", "error", "-i", str(file), "-map", "0:s",
+                 "-f", "srt", "-"], timeout=30)
+            require(b"Capacity CI" in embedded and
+                    embedded.decode().strip() == request(result["captions_url"]).decode().strip(),
+                    f"{preset}: embedded and sidecar captions differ")
+            require(json.loads(request("/healthz", anonymous=True))["status"] == "ok",
+                    "API not healthy after render")
+            stats = {name: resources(cid) for name, cid in containers.items()}
+            for name, current in stats.items():
+                require(all(current[k] == baseline[name][k] for k in ("oom", "oom_kill", "restarts")),
+                        f"{name}: OOM event or unexpected restart")
+                require(docker("compose", "ps", "-q", name) == containers[name],
+                        f"{name}: container replaced")
+            print("Capacity CI result:", json.dumps({"series": series, "preset": preset,
+                  "width": width, "height": height, "frames": frames, "duration_seconds": duration,
+                  "render_seconds": round(elapsed, 2), "bytes": len(data), "sha256": digest,
+                  "api": stats["c4pcut"], "worker": stats["render-worker"]}, sort_keys=True), flush=True)
+
+    usage = json.loads(request("/api/usage"))
+    require(usage["attempted_seconds"] == before_usage + rounds * len(cases) * duration,
+            "Unexpected quota accounting")
+    print("Capacity CI passed:", rounds * len(cases), "successive high-resolution exports;",
+          rounds * len(cases) * duration, "seconds; no new OOM or restart; quota exact", flush=True)
+
+
 def main():
     require(os.environ.get("GITHUB_ACTIONS") == "true", "CI only")
     require(os.environ.get("COMPOSE_PROJECT_NAME") == "c4pcut-worker-ci",
@@ -264,6 +373,7 @@ def main():
         require(json.loads(request("/api/usage"))["attempted_seconds"] == 2,
                 "Original ledger changed")
         print("Original CI volume: project, media and quota intact after separate restore")
+        verify_high_resolution_series(scratch, request)
 
 
 if __name__ == "__main__":
