@@ -22,8 +22,8 @@ class WorkerComposeTests(unittest.TestCase):
             self.skipTest("Docker Compose plugin required")
 
         result = subprocess.run(
-            ["docker", "compose", "-f", "compose.yaml", "-f", "compose.owner.yaml",
-             "-f", "compose.worker.yaml", "config", "--format", "json"],
+            ["docker", "compose", "-f", "compose.yaml", "-f", "compose.persist.yaml",
+             "-f", "compose.owner.yaml", "-f", "compose.worker.yaml", "config", "--format", "json"],
             cwd=ROOT, env=env, capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -32,6 +32,24 @@ class WorkerComposeTests(unittest.TestCase):
         worker = services["render-worker"]
         self.assertEqual(api["environment"]["C4PCUT_OWNER_PASSWORD"], env["C4PCUT_OWNER_PASSWORD"])
         self.assertNotIn(env["C4PCUT_OWNER_PASSWORD"], json.dumps(worker))
+        # Verify the exact four-overlay private release, not a reduced test stack.
+        self.assertEqual(set(services), {"c4pcut", "render-worker"})
+        self.assertEqual(api["environment"]["C4PCUT_DATA_DIR"], "/data")
+        self.assertTrue(api["read_only"])
+        self.assertIn("ALL", api["cap_drop"])
+        self.assertFalse(api.get("privileged", False))
+        self.assertEqual(len(api["ports"]), 1)
+        port = api["ports"][0]
+        self.assertEqual(port["host_ip"], "127.0.0.1")
+        self.assertEqual(str(port["published"]), "8765")
+        self.assertEqual(port["target"], 8765)
+        self.assertEqual(port["protocol"], "tcp")
+        self.assertEqual(len(api["volumes"]), 2)
+        data = next(v for v in api["volumes"] if v["target"] == "/data")
+        self.assertEqual(data["type"], "volume")
+        self.assertEqual(data["source"], "c4pcut-data")
+        self.assertFalse(data.get("read_only", False))
+        self.assertNotIn("C4PCUT_DATA_DIR", worker["environment"])
         self.assertEqual(api["depends_on"]["render-worker"]["condition"], "service_healthy")
         self.assertEqual(worker["network_mode"], "none")
         self.assertEqual(worker["user"], "10001:10001")
