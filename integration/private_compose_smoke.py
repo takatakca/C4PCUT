@@ -364,6 +364,176 @@ def verify_queue_saturation_and_cancel(scratch, request):
             if state(ident)["status"] in ("queued", "running", "cancelling"):
                 request("/api/render/cancel", {"render_id": ident})
 
+    return c, d
+
+
+
+def verify_pending_render_recovery(scratch, request, login, active_project, pending_project):
+    """Restart the disposable API with one active and one durable waiting render."""
+    require(os.environ.get("GITHUB_ACTIONS") == "true" and
+            os.environ.get("COMPOSE_PROJECT_NAME") == "c4pcut-worker-ci",
+            "Recovery qualification is CI-only")
+    duration = 12
+
+    def usage():
+        return json.loads(request("/api/usage"))
+
+    def state(ident):
+        return json.loads(request("/api/render/status", {"render_id": ident}))
+
+    def outcome(snapshot, status):
+        return snapshot["outcomes"].get(status, {"attempts": 0, "seconds": 0})
+
+    def submit(project, preset, label):
+        body = {**project, "preset": preset, "quality": "standard",
+                "cues": [{"start": .25, "end": duration - .25, "text": label}]}
+        return json.loads(request("/api/render", body, expected=202))["render_id"]
+
+    def container(service):
+        value = subprocess.check_output(["docker", "compose", "ps", "-q", service],
+                                        cwd=ROOT, text=True, timeout=20).strip()
+        require(value and "\n" not in value, f"Expected one {service} container")
+        return value
+
+    def container_file_state(cid, project_id):
+        script = """from pathlib import Path
+import sys
+folder=Path('/data')/sys.argv[1]
+assert not (folder/'rendering.mp4').exists(), 'stale rendering.mp4'
+assert not (folder/'rendering.srt').exists(), 'stale rendering.srt'
+assert not (folder/'publishing').exists(), 'stale publishing marker'
+print('reconciled')"""
+        value = subprocess.check_output(["docker", "exec", cid, "python", "-c",
+                                          script, project_id], cwd=ROOT, text=True, timeout=20)
+        require(value.strip() == "reconciled", "Interrupted render staging not reconciled")
+
+    # Both projects already have a completed, byte-verified MP4/SRT pair.
+    old_active_mp4 = request("/api/export/" + active_project["id"])
+    old_active_srt = request("/api/captions/" + active_project["id"])
+    old_pending_mp4 = request("/api/export/" + pending_project["id"])
+    old_pending_srt = request("/api/captions/" + pending_project["id"])
+    require(old_active_mp4 and b"Queue CI" in old_active_srt, "Active project's previous pair missing")
+    require(old_pending_mp4 and b"Queue CI" in old_pending_srt, "Pending project's previous pair missing")
+    baseline = usage()
+    require(outcome(baseline, "accepted")["attempts"] == 0, "Unexpected preexisting accepted render")
+
+    previous_token = json.loads(request("/api/session"))["token"]
+    active_id = submit(active_project, "landscape_4k", "Interrupted active render")
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        active_state = state(active_id)
+        if active_state["status"] == "running":
+            break
+        require(active_state["status"] == "queued", "Active render did not start")
+        time.sleep(.1)
+    else:
+        raise RuntimeError("Active render did not start before recovery test")
+
+    pending_id = submit(pending_project, "vertical", "Recovered pending render")
+    require(state(active_id)["status"] == "running" and
+            state(pending_id)["status"] == "queued",
+            "Expected one active and one waiting durable render")
+    admitted = usage()
+    require(admitted["attempted_seconds"] == baseline["attempted_seconds"] + 2 * duration,
+            "Recovery admission quota mismatch")
+    require(outcome(admitted, "accepted")["attempts"] ==
+            outcome(baseline, "accepted")["attempts"] + 2,
+            "Both recovery attempts must be durably admitted")
+
+    api_before = container("c4pcut")
+    worker_before = container("render-worker")
+    print("Recovery CI: active and queued snapshots durably admitted; restarting API only", flush=True)
+    subprocess.run(["docker", "compose", "restart", "--timeout", "2", "c4pcut"],
+                   cwd=ROOT, check=True, timeout=45)
+
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        try:
+            health = json.loads(request("/healthz", anonymous=True))
+            if health == {"status": "ok", "mode": "private-local"}:
+                break
+        except (OSError, http.client.HTTPException):
+            pass
+        time.sleep(.25)
+    else:
+        raise RuntimeError("Private API did not return after controlled CI restart")
+
+    # Fetch a new CSRF token and prove a fresh API process is serving requests.
+    login()
+    new_token = json.loads(request("/api/session"))["token"]
+    require(new_token != previous_token, "API CSRF token did not rotate after restart")
+    require(container("c4pcut") == api_before, "API container was recreated, not restarted")
+    require(container("render-worker") == worker_before, "Render worker was restarted unexpectedly")
+
+    interrupted = state(active_id)
+    require(interrupted["status"] == "failed" and interrupted["reason"] == "interrupted",
+            f"Claimed active render was not marked interrupted: {interrupted}")
+    require(request("/api/export/" + active_project["id"]) == old_active_mp4,
+            "Interrupted render damaged the previous MP4")
+    require(request("/api/captions/" + active_project["id"]) == old_active_srt,
+            "Interrupted render damaged the previous SRT")
+    container_file_state(api_before, active_project["id"])
+
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        pending_state = state(pending_id)
+        if pending_state["status"] == "completed":
+            break
+        require(pending_state["status"] in ("queued", "running"),
+                f"Durable pending render failed instead of recovering: {pending_state}")
+        time.sleep(.2)
+    else:
+        raise RuntimeError("Recovered pending render did not complete")
+
+    require(pending_state["progress"] == 100, "Recovered render did not reach 100 percent")
+    recovered_mp4 = request("/api/export/" + pending_project["id"])
+    recovered_srt = request("/api/captions/" + pending_project["id"])
+    require(recovered_mp4 and recovered_srt != old_pending_srt and
+            b"Recovered pending render" in recovered_srt,
+            "Recovered render did not publish the queued snapshot's subtitles")
+    output = Path(scratch) / "recovered-pending.mp4"
+    output.write_bytes(recovered_mp4)
+    probe = json.loads(subprocess.check_output(
+        ["ffprobe", "-v", "error", "-count_frames", "-show_entries",
+         "stream=codec_type,width,height,nb_read_frames:format=duration",
+         "-of", "json", str(output)], timeout=45))
+    video = next(s for s in probe["streams"] if s["codec_type"] == "video")
+    require((video["width"], video["height"], int(video["nb_read_frames"])) ==
+            (720, 1280, duration * 30), "Recovered export dimensions or frame count mismatch")
+    require(abs(float(probe["format"]["duration"]) - duration) < .1,
+            "Recovered export duration mismatch")
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(output),
+                    "-map", "0:v", "-map", "0:a", "-f", "null", "-"],
+                   check=True, timeout=60)
+    container_file_state(api_before, pending_project["id"])
+
+    final = usage()
+    require(final["attempted_seconds"] == baseline["attempted_seconds"] + 2 * duration,
+            "Recovery attempt quota changed during restart")
+    require(outcome(final, "interrupted")["attempts"] ==
+            outcome(baseline, "interrupted")["attempts"] + 1 and
+            outcome(final, "interrupted")["seconds"] ==
+            outcome(baseline, "interrupted")["seconds"] + duration,
+            "Active attempt was not accounted as interrupted")
+    require(outcome(final, "completed")["attempts"] ==
+            outcome(baseline, "completed")["attempts"] + 1 and
+            outcome(final, "completed")["seconds"] ==
+            outcome(baseline, "completed")["seconds"] + duration,
+            "Recovered pending attempt was not accounted as completed")
+    require(outcome(final, "accepted")["attempts"] == 0, "Accepted render remained after recovery")
+    listing = json.loads(request("/api/projects/list", {}))
+    by_id = {item["id"]: item for item in listing["projects"]}
+    require(by_id[active_project["id"]]["render_status"] == "interrupted" and
+            by_id[pending_project["id"]]["render_status"] == "completed",
+            "Project list does not reflect interrupted and recovered outcomes")
+    require(by_id[active_project["id"]]["has_export"] and
+            by_id[pending_project["id"]]["has_export"],
+            "Previous or recovered export missing")
+    print("Recovery CI passed: active render marked interrupted; queued snapshot replayed and completed after API restart",
+          flush=True)
+    print("Recovery CI: API CSRF token rotated; worker stayed running; old MP4/SRT intact; quota exact",
+          flush=True)
+    print("Recovery CI pending export SHA256:", hashlib.sha256(recovered_mp4).hexdigest(), flush=True)
 
 
 def main():
@@ -513,6 +683,8 @@ def main():
         print("Original CI volume: project, media and quota intact after separate restore")
         verify_high_resolution_series(scratch, request)
         verify_queue_saturation_and_cancel(scratch, request)
+        active_project, pending_project = verify_queue_saturation_and_cancel(scratch, request)
+        verify_pending_render_recovery(scratch, request, login, active_project, pending_project)
 
 
 if __name__ == "__main__":
