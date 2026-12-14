@@ -228,6 +228,144 @@ def verify_high_resolution_series(scratch, request):
           rounds * len(cases) * duration, "seconds; no new OOM or restart; quota exact", flush=True)
 
 
+def verify_queue_saturation_and_cancel(scratch, request):
+    """Exercise real HTTP admission, cancellation and accounting on disposable CI."""
+    require(os.environ.get("GITHUB_ACTIONS") == "true" and
+            os.environ.get("COMPOSE_PROJECT_NAME") == "c4pcut-worker-ci",
+            "Queue qualification is CI-only")
+    duration = 12
+    source = (Path(scratch) / "capacity-source.mp4").read_bytes()
+    listing = json.loads(request("/api/projects/list", {}))
+    require(len(listing["projects"]) == 2, "Unexpected preexisting CI projects")
+    # All imports and analyses precede the first queued job.
+    projects = []
+    for _ in range(4):
+        project = {"id": json.loads(request("/api/import", source))["id"]}
+        clips = json.loads(request("/api/analyze", project))["clips"]
+        projects.append({**project, "clips": [clip["id"] for clip in clips]})
+    a, b, c, d = projects
+
+    def submit(project, preset="original", text="Queue CI", expected=202):
+        body = {**project, "preset": preset, "quality": "standard",
+                "cues": [{"start": .25, "end": duration - .25, "text": text}]}
+        result = json.loads(request("/api/render", body, expected=expected))
+        return result["render_id"] if expected == 202 else result
+
+    def state(ident):
+        return json.loads(request("/api/render/status", {"render_id": ident}))
+
+    def until(ident, wanted, timeout=90):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            current = state(ident)
+            if current["status"] in wanted:
+                return current
+            require(current["status"] not in ("completed", "failed", "cancelled"),
+                    f"Unexpected terminal state {current['status']}; wanted {wanted}")
+            time.sleep(.1)
+        raise RuntimeError(f"Queue state timeout; wanted {wanted}")
+
+    def usage():
+        return json.loads(request("/api/usage"))
+
+    def outcome(snapshot, status):
+        return snapshot["outcomes"].get(status, {"attempts": 0, "seconds": 0})
+
+    # Create a real previous MP4/SRT pair; a cancelled replacement must preserve it.
+    first = until(submit(a, text="Previous export"), {"completed"})
+    old_mp4 = request(first["result"]["url"])
+    old_srt = request(first["result"]["captions_url"])
+    require(b"Previous export" in old_srt, "Previous subtitle missing")
+    baseline = usage()
+    tasks = []
+    try:
+        active = submit(a, "landscape_4k", "Cancelled replacement")
+        tasks.append(active)
+        until(active, {"running"})
+        waiting_b = submit(b)
+        tasks.append(waiting_b)
+        waiting_c = submit(c)
+        tasks.append(waiting_c)
+        require(state(active)["status"] == "running" and
+                state(waiting_b)["status"] == state(waiting_c)["status"] == "queued",
+                "Expected one running and two waiting jobs")
+        admitted = usage()
+        require(admitted["attempted_seconds"] == baseline["attempted_seconds"] + 3 * duration,
+                "Admission accounting mismatch")
+        # Fourth distinct project and duplicate active project must both be rejected.
+        submit(d, expected=400)
+        submit(a, expected=400)
+        require(usage() == admitted, "Rejected admission changed accounting")
+        request("/api/projects/save", {"id": a["id"], "name": "Blocked mutation"},
+                expected=409)
+        require(usage() == admitted, "Blocked mutation changed accounting")
+        print("Queue CI: one running, two queued, fourth and duplicate rejected without quota charge",
+              flush=True)
+
+        cancelled_b = json.loads(request("/api/render/cancel", {"render_id": waiting_b}))
+        require(cancelled_b["status"] == "cancelled", "Queued cancellation failed")
+        require(state(waiting_b)["status"] == "cancelled", "Queued job replayed")
+        replacement = submit(d)
+        tasks.append(replacement)
+        require(state(replacement)["status"] == "queued", "Released slot was not reused")
+        cancelled_a = json.loads(request("/api/render/cancel", {"render_id": active}))
+        require(cancelled_a["status"] in ("cancelling", "cancelled"), "Active cancellation failed")
+        until(active, {"cancelled"})
+        require(request(first["result"]["url"]) == old_mp4, "Previous MP4 changed")
+        require(request(first["result"]["captions_url"]) == old_srt, "Previous SRT changed")
+        print("Queue CI: queued and running cancellations preserved the previous MP4/SRT", flush=True)
+
+        for ident in (waiting_c, replacement):
+            completed = until(ident, {"completed"})
+            require(completed["progress"] == 100, "Incomplete render progress")
+            media = request(completed["result"]["url"])
+            require(b"Queue CI" in request(completed["result"]["captions_url"]),
+                    "Missing completed subtitles")
+            file = Path(scratch) / "queue-result.mp4"
+            file.write_bytes(media)
+            probe = json.loads(subprocess.check_output(
+                ["ffprobe", "-v", "error", "-count_frames", "-show_entries",
+                 "stream=codec_type,width,height,nb_read_frames:format=duration",
+                 "-of", "json", str(file)], timeout=30))
+            video = next(s for s in probe["streams"] if s["codec_type"] == "video")
+            require(int(video["nb_read_frames"]) == duration * 30, "Truncated queued export")
+            require(abs(float(probe["format"]["duration"]) - duration) < .1,
+                    "Incorrect queued export duration")
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(file),
+                            "-map", "0:v", "-map", "0:a", "-f", "null", "-"],
+                           check=True, timeout=45)
+
+        final = usage()
+        require(final["attempted_seconds"] == baseline["attempted_seconds"] + 4 * duration,
+                "Final quota mismatch")
+        for status in ("completed", "cancelled"):
+            before, after = outcome(baseline, status), outcome(final, status)
+            require(after["attempts"] == before["attempts"] + 2 and
+                    after["seconds"] == before["seconds"] + 2 * duration,
+                    f"{status}: wrong ledger outcomes")
+        require(outcome(final, "accepted")["attempts"] == 0, "Active ledger entries left behind")
+        require(outcome(final, "failed") == outcome(baseline, "failed"),
+                "Unexpected failed job")
+        listing = json.loads(request("/api/projects/list", {}))
+        by_id = {item["id"]: item for item in listing["projects"]}
+        require(by_id[a["id"]]["has_export"] and by_id[a["id"]]["render_status"] == "cancelled",
+                "Previous export not visible after cancellation")
+        require(not by_id[b["id"]]["has_export"] and
+                by_id[b["id"]]["render_status"] == "cancelled", "Queued cancellation published output")
+        for project in (c, d):
+            require(by_id[project["id"]]["has_export"] and
+                    by_id[project["id"]]["render_status"] == "completed", "Missing completed export")
+        print("Queue CI passed: 4 admitted attempts, 2 completed, 2 cancelled, 2 rejected;",
+              "48 accounted seconds; previous pair intact; no pending entries", flush=True)
+        print("Queue CI previous export SHA256:", hashlib.sha256(old_mp4).hexdigest(), flush=True)
+    finally:
+        # Cleanly cancel any still-active synthetic attempt if an assertion failed.
+        for ident in tasks:
+            if state(ident)["status"] in ("queued", "running", "cancelling"):
+                request("/api/render/cancel", {"render_id": ident})
+
+
+
 def main():
     require(os.environ.get("GITHUB_ACTIONS") == "true", "CI only")
     require(os.environ.get("COMPOSE_PROJECT_NAME") == "c4pcut-worker-ci",
@@ -374,6 +512,7 @@ def main():
                 "Original ledger changed")
         print("Original CI volume: project, media and quota intact after separate restore")
         verify_high_resolution_series(scratch, request)
+        verify_queue_saturation_and_cancel(scratch, request)
 
 
 if __name__ == "__main__":

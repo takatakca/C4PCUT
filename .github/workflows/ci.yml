@@ -31,7 +31,7 @@ jobs:
           exit 1
       - if: always()
         run: docker compose down
-      - name: Test full private release, separate restore and repeated high-resolution exports
+      - name: Test private release, restore, high-resolution exports and queue cancellation
         env:
           COMPOSE_FILE: compose.yaml:compose.persist.yaml:compose.owner.yaml:compose.worker.yaml
           COMPOSE_PROJECT_NAME: c4pcut-worker-ci
