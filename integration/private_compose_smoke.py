@@ -21,6 +21,104 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def verify_backup_on_separate_volume(scratch, project, edit, media, exported):
+    """Copy a quiescent, synthetic CI volume; never restore into the source."""
+    def output(*args):
+        return subprocess.check_output(args, cwd=ROOT, text=True, timeout=30).strip()
+
+    def run(*args, **kwargs):
+        return subprocess.run(args, cwd=ROOT, check=True, timeout=90, **kwargs)
+
+    require(os.environ.get("GITHUB_ACTIONS") == "true", "CI only")
+    require(os.environ.get("COMPOSE_PROJECT_NAME") == "c4pcut-worker-ci",
+            "Expected disposable CI project")
+    api = output("docker", "compose", "ps", "-q", "c4pcut")
+    require(api and "\n" not in api, "Expected one API container")
+    full_id = output("docker", "inspect", "-f", "{{.Id}}", api)
+    image = output("docker", "inspect", "-f", "{{.Image}}", api)
+    require(image.startswith("sha256:"), "Expected running image identity")
+    source = output("docker", "inspect", "-f",
+                    '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}',
+                    api)
+    require(source == "c4pcut-worker-ci_c4pcut-data", "Unexpected source volume")
+    require(output("docker", "volume", "inspect", "-f",
+                   '{{index .Labels "com.docker.compose.project"}}', source)
+            == "c4pcut-worker-ci", "Source volume is not owned by this CI stack")
+    require(output("docker", "ps", "-q", "--no-trunc", "--filter", f"volume={source}")
+            == full_id, "Unexpected live users of the source volume")
+    archive = Path(scratch) / "private-ci-data.tar"
+    safe = ("docker", "run", "--rm", "--network", "none", "--read-only",
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges")
+    started = time.monotonic()
+    # Stop only the disposable API while taking a consistent volume snapshot.
+    # The isolated worker has no data mount. Keep the source and always restart it.
+    try:
+        run("docker", "compose", "stop", "-t", "30", "c4pcut")
+        require(not output("docker", "ps", "-q", "--filter", f"volume={source}"),
+                "Source volume still in use")
+        with archive.open("wb") as destination:
+            run(*safe, "--mount", f"type=volume,src={source},dst=/data,readonly",
+                "--entrypoint", "tar", image, "-C", "/data", "-cf", "-", ".",
+                stdout=destination)
+    finally:
+        run("docker", "compose", "start", "c4pcut")
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    require(archive.stat().st_size > 0, "Empty backup")
+
+    copy = output("docker", "volume", "create", "--label", "c4pcut-ci-restore=true")
+    require(copy and copy != source, "Restore must use a separate volume")
+    require(output("docker", "volume", "inspect", "-f",
+                   '{{index .Labels "c4pcut-ci-restore"}}', copy) == "true",
+            "Unexpected restore target")
+    mount = f"type=volume,src={copy},dst=/data"
+    with archive.open("rb") as backup:
+        run(*safe, "-i", "--mount", mount, "--entrypoint", "tar", image,
+            "-C", "/data", "--no-same-owner", "-xf", "-", stdin=backup)
+    with archive.open("rb") as backup:
+        run(*safe, "-i", "--mount", mount + ",readonly", "--entrypoint", "tar",
+            image, "-C", "/data", "-df", "-", stdin=backup)
+    require(hashlib.sha256(archive.read_bytes()).hexdigest() == digest,
+            "Backup changed during restore")
+    # Only the copied volume is writable below. The original is never mounted.
+    expected = {
+        "source.media": hashlib.sha256(media).hexdigest(),
+        "export.mp4": hashlib.sha256(exported).hexdigest(),
+        "export.srt": hashlib.sha256(CAPTIONS.encode()).hexdigest(),
+    }
+    verify = """import hashlib, json, sqlite3, sys
+from pathlib import Path
+import projects
+root = Path('/data')
+project, expected, edit = sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3])
+db = sqlite3.connect('file:/data/usage.sqlite3?mode=ro', uri=True)
+try:
+    assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)], 'SQLite integrity'
+    assert db.execute("SELECT count(*) FROM renders WHERE status='accepted'").fetchone()[0] == 0
+    rows = db.execute('SELECT kind, status, seconds FROM renders WHERE project=?', (project,)).fetchall()
+    assert rows == [('main', 'completed', 2)], 'Render ledger mismatch'
+    assert db.execute('SELECT count(*) FROM renders').fetchone()[0] == 1, 'Unexpected ledger rows'
+    assert db.execute('SELECT count(*) FROM main_exports WHERE project=? AND snapshot IS NULL',
+                      (project,)).fetchone()[0] == 1, 'Export ledger mismatch'
+finally:
+    db.close()
+items = projects.list_saved(root)
+assert len(items) == 1 and items[0]['id'] == project and items[0]['saved'], 'Project listing'
+folder = root / project
+for name, digest in expected.items():
+    with (folder / name).open('rb') as handle:
+        assert hashlib.file_digest(handle, 'sha256').hexdigest() == digest, name
+job, state = projects.restore(folder)
+assert all(state[key] == value for key, value in edit.items()), 'Reopen state'
+print('Restored volume: archive, SQLite ledger, project reopen and three file hashes verified')
+"""
+    run(*safe, "--tmpfs", "/tmp:size=2147483648,mode=1777", "--mount", mount,
+        "--entrypoint", "python", image, "-c", verify, project["id"],
+        json.dumps(expected), json.dumps(edit))
+    print("Separate-volume CI backup SHA256:", digest)
+    print("Separate-volume CI backup/restore elapsed seconds:", round(time.monotonic() - started, 2))
+
+
+
 def main():
     require(os.environ.get("GITHUB_ACTIONS") == "true", "CI only")
     require(os.environ.get("COMPOSE_PROJECT_NAME") == "c4pcut-worker-ci",
@@ -145,6 +243,27 @@ def main():
             request(path, anonymous=True, expected=401)
         print("Full private CI: reopen and byte-identical source/export/SRT after restart verified")
         print("Synthetic export SHA256:", hashlib.sha256(exported).hexdigest())
+        verify_backup_on_separate_volume(scratch, project, edit, media, exported)
+        # Confirm the original volume remains usable and unchanged after the copy.
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                request("/healthz", anonymous=True)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(.5)
+        listing = login()
+        require(len(listing) == 1 and listing[0]["id"] == project["id"] and
+                listing[0]["render_status"] == "completed", "Original project unavailable")
+        reopened = json.loads(request("/api/projects/open", project))
+        require(request(reopened["source_url"]) == media, "Original source changed")
+        require(request(result["url"]) == exported, "Original export changed")
+        require(request(result["captions_url"]).decode() == CAPTIONS, "Original SRT changed")
+        require(json.loads(request("/api/usage"))["attempted_seconds"] == 2,
+                "Original ledger changed")
+        print("Original CI volume: project, media and quota intact after separate restore")
 
 
 if __name__ == "__main__":
