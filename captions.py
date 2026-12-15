@@ -21,7 +21,7 @@ def validate(cues, duration):
         if not isinstance(c, dict) or set(c) != {"start", "end", "text"}:
             raise ValueError("Invalid caption")
         a, b, text = c["start"], c["end"], c["text"]
-        if type(a) not in (int, float) or type(b) not in (int, float) or not (math.isfinite(a) and math.isfinite(b) and 0 <= a < b <= duration + .001):
+        if type(a) not in (int, float) or type(b) not in (int, float) or not (math.isfinite(a) and math.isfinite(b) and 0 <= a < min(b, duration) and b <= duration + .001):
             raise ValueError("Caption outside video")
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
             raise ValueError("Invalid caption text")
@@ -58,7 +58,8 @@ def remap(cues, clips):
         a, b = clip["start"], clip["end"]
         for cue in cues:
             start, end = max(a, cue["start"]), min(b, cue["end"])
-            if end - start >= .001:
+            # Allow only rounding noise when subtracting source timestamps.
+            if end - start >= .001 - 1e-12:
                 result.append({"start": offset + start-a, "end": offset + end-a, "text": cue["text"]})
         offset += b-a
     return result

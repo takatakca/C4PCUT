@@ -309,3 +309,9 @@
 - Sur la base `c2ee9bcb0037`, un fichier `project.json` contenant `null` a fait échouer la liste HTTP de tous les projets avec un statut 500. Des lignes vides successives dans un SRT ont aussi provoqué un refus à l’import. Les trois tests de régression ont reproduit les erreurs avant modification.
 - Après correction, les trois tests ciblés passent en local. Six formes de manifeste invalide sont signalées sans modifier les fichiers de travail ni le dernier export. La liste répond 200, l’ouverture du projet illisible 400 et celle du projet valide 200. Les trois variantes SRT conservent texte multiligne et minutage après réexport.
 - La [procédure privée de la nº 44](https://github.com/takatakca/C4PCUT/pull/44#issuecomment-7664254597) référence la version de base. Pour une nouvelle version, relever ses propres empreintes et sa CI. Aucun déploiement effectué.
+
+### 15 décembre 2026 — sauvegarde en fin de vidéo
+
+- Sur 09e4f933344d, les tests ont reproduit deux sauvegardes HTTP 200 devenant illisibles après limitation à la durée source. Un sous-titre commençait à la fin de la vidéo et un titre devenait plus court que le minimum. Un bloc SRT de 1 ms disparaissait aussi au découpage.
+- Les contrôles portent maintenant sur la durée effectivement enregistrée. Tests ciblés locaux réussis (11/11) avec refus HTTP 400, manifeste précédent identique octet par octet, réouverture HTTP 200 et réimport du SRT. Node 23/23. Les anciennes sauvegardes ne sont pas réécrites.
+- [Suivi de la certification privée](https://github.com/takatakca/C4PCUT/issues/47) pour la CI, les empreintes et les preuves sur la cible. Aucune fusion ni mise en service.

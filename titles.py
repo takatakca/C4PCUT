@@ -16,7 +16,7 @@ def validate(items,duration):
         if not isinstance(item,dict) or set(item) not in ({"start","end","text","position"},{"start","end","text","position","style"}):
             raise ValueError("Invalid title fields")
         a,b,text,pos=(item[k] for k in ("start","end","text","position"))
-        if type(a) not in (int,float) or type(b) not in (int,float) or not (math.isfinite(a) and math.isfinite(b) and 0<=a<b<=duration+.000001 and b-a>=.1-.000001):
+        if type(a) not in (int,float) or type(b) not in (int,float) or not (math.isfinite(a) and math.isfinite(b) and 0<=a<b<=duration+.000001 and min(b,duration)-a>=.1-.000001):
             raise ValueError("Invalid title duration")
         if not isinstance(text,str) or not text.strip() or len(text)>MAX_TEXT or any(ord(ch)<32 or ord(ch)==127 for ch in text):
             raise ValueError("Invalid title text")

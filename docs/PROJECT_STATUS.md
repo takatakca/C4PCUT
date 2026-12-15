@@ -230,3 +230,7 @@ La première CI de la nº 43 (48934101005) a validé le montage du socket en lec
 Les PR nº 38 à 44 sont fusionnées. La [CI de main à c2ee9bcb0037](https://github.com/takatakca/C4PCUT/actions/runs/49054956563) a réussi. Sur la branche de correction, les tests locaux confirment qu’un manifeste illisible ne masque plus les autres projets dans les cas vérifiés. L’import SRT accepte les séparateurs composés de plusieurs lignes vides et continue de refuser les blocs mal formés.
 
 Le dossier de la nº 44 distingue les images de CI des images à construire sur l’hôte privé. La cible VPS ou l’application Coolify et la voie d’accès autorisée restent à identifier. Aucune preuve LIVE à ce stade.
+
+## 15 décembre 2026 — sauvegarde et minutage
+
+La branche de la PR nº 45 refuse avant écriture les sous-titres vides et les titres trop courts après limitation à la fin de la vidéo. Le découpage conserve les sous-titres de 1 ms aux bornes testées. La PR nº 46 couvre séparément le redémarrage de l’API en CI. La certification [nº 47](https://github.com/takatakca/C4PCUT/issues/47) reste ouverte. Il manque la référence de l’instance privée et la voie d’accès autorisée pour vérifier le service en fonctionnement.

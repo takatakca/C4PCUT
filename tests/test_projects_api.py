@@ -36,6 +36,18 @@ class ProjectsAPITests(unittest.TestCase):
             try:
                 status,_=request("/api/projects/save",{"id":project_id,"name":"Saved project","selected":[0],"source_mime":"video/webm","edits":{"0":{"start":1,"end":3,"effect":"warm"}}})
                 self.assertEqual(status,200)
+                saved = (folder / "project.json").read_bytes()
+                # Normalizing the end to 4 s must not invalidate a saved edit on reopen.
+                for layer in (
+                    {"cues": [{"start": 4, "end": 4.001, "text": "Outside"}]},
+                    {"titles": [{"start": 3.9000015, "end": 4.000001,
+                                 "text": "Too short", "position": "top"}]},
+                ):
+                    with self.subTest(layer=layer):
+                        status, _ = request("/api/projects/save", {
+                            "id": project_id, "name": "Replacement", "selected": [0], **layer})
+                        self.assertEqual(status, 400)
+                        self.assertEqual((folder / "project.json").read_bytes(), saved)
                 server.JOBS.pop(project_id)
                 damaged = Path(d) / ("b" * 32)
                 damaged.mkdir()

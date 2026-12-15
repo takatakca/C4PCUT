@@ -25,6 +25,21 @@ class CaptionTests(unittest.TestCase):
         mapped = captions.remap(cues, [{"start":2,"end":3},{"start":6,"end":8}])
         self.assertEqual(mapped, [{"start":0,"end":1,"text":"Hello"},{"start":1,"end":2,"text":"Salut"}])
         self.assertIn("00:00:01,000 --> 00:00:02,000", captions.to_srt(mapped))
+    def test_last_millisecond_survives_trimming_and_reimport(self):
+        # 1.001 - 1.000 is just below .001 in binary floating point.
+        cues = captions.parse_srt("1\n00:00:01,000 --> 00:00:01,001\nFin", 2)
+        mapped = captions.remap(cues, [{"start": 1, "end": 2}])
+        self.assertEqual(captions.parse_srt(captions.to_srt(mapped), 1),
+                         [{"start": 0, "end": .001, "text": "Fin"}])
+        self.assertEqual(captions.remap(cues, [{"start": 1.0005, "end": 2}]), [])
+
+    def test_end_tolerance_only_for_cues_starting_inside_source(self):
+        valid = captions.validate([{"start": 3.9, "end": 4.001, "text": "Fin"}], 4)
+        self.assertEqual(valid[0]["end"], 4)
+        self.assertEqual(captions.validate(valid, 4), valid)
+        with self.assertRaises(ValueError):
+            captions.parse_srt("1\n00:00:04,000 --> 00:00:04,001\nFin", 4)
+
     def test_validation(self):
         for c in [{"start":0,"end":9,"text":"x"},{"start":True,"end":2,"text":"x"},{"start":0,"end":1,"text":""}]:
             with self.assertRaises(ValueError):
