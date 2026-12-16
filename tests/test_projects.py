@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,6 +7,31 @@ import projects
 import engine
 
 class ProjectTests(unittest.TestCase):
+    def test_damaged_manifest_does_not_hide_other_projects_or_change_media(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bad, good = root / ("a" * 32), root / ("b" * 32)
+            for folder in (bad, good):
+                folder.mkdir()
+                (folder / "source.media").write_bytes(b"source")
+                projects.save({"folder": folder, "metadata": {"duration": 4}}, {"name": "Edit"})
+            path = bad / "project.json"
+            valid = json.loads(path.read_text())
+            (bad / "music.wav").write_bytes(b"unsaved track")
+            (bad / "export.mp4").write_bytes(b"last export")
+            for value in (None, [], {**valid, "state": None}, {**valid, "metadata": []},
+                          {**valid, "metadata": {}}, {**valid, "metadata": {"duration": 10**400}}):
+                with self.subTest(manifest=value):
+                    path.write_text(json.dumps(value))
+                    before = {p.name: p.read_bytes() for p in bad.iterdir()}
+                    items = projects.list_saved(root)
+                    self.assertEqual([(p["id"], p["saved"]) for p in items],
+                                     [(bad.name, False), (good.name, True)])
+                    with self.assertRaises(ValueError):
+                        projects.restore(bad)
+                    self.assertEqual({p.name: p.read_bytes() for p in bad.iterdir()}, before)
+                    self.assertEqual(projects.restore(good)[1]["name"], "Edit")
+
     def test_failed_save_keeps_working_tracks_and_saved_revision(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
