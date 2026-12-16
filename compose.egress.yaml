@@ -1,0 +1,33 @@
+# Egress isolation overlay. The editor, and every FFmpeg child it starts,
+# sits on an internal network with no route out. Only the edge forwarder is
+# attached to both that network and the loopback-published port.
+# Use: docker compose -f compose.yaml -f compose.egress.yaml [-f other overlays] up -d --build
+services:
+  c4pcut:
+    ports: !reset []
+    networks:
+      - c4pcut-internal
+  c4pcut-edge:
+    build: .
+    command: ["python","edge_proxy.py"]
+    environment:
+      C4PCUT_EDGE_TARGET: "c4pcut:8765"
+    ports:
+      - "127.0.0.1:8765:8765"
+    networks:
+      - c4pcut-internal
+      - default
+    depends_on:
+      - c4pcut
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+networks:
+  c4pcut-internal:
+    internal: true

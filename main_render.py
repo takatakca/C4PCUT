@@ -13,6 +13,7 @@ import capabilities
 import captions
 import engine
 import projects
+import storage_quota
 import titles
 import video_library
 import video_tracks
@@ -123,7 +124,8 @@ class MainRender:
             logo_path=self.folder / "logo.png" if logo["enabled"] else None, logo_position=logo["position"],
             logo_size=logo["size"], logo_opacity=logo["opacity"], logo_start=logo["start"], logo_end=logo["end"],
             pip_path=self.folder / "pip.mp4" if pip["enabled"] else None, pip_settings=pip,
-            transition=state["transition"], audio_tracks=self.audio_tracks, video_tracks=self.video_tracks)
+            transition=state["transition"], audio_tracks=self.audio_tracks, video_tracks=self.video_tracks,
+            max_output_bytes=getattr(self, "max_output_bytes", None))
 
     def write_output(self, temp, subtitle, cancel, progress):
         if self.mapped:
@@ -141,6 +143,8 @@ class MainRender:
         reconcile_output(self.folder)
         temp = self.folder / "rendering.mp4"
         subtitle = self.folder / "rendering.srt"
+        # The export may use only the room left in this storage root, checked when the job starts.
+        self.max_output_bytes = storage_quota.output_cap(self.folder.parent)
         try:
             self.write_output(temp, subtitle, cancel, progress)
             publish(self.folder, bool(self.mapped))

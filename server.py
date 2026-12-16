@@ -23,6 +23,7 @@ import director
 import clipper
 import projects
 import owner_auth
+import storage_quota
 import usage
 import workspaces
 import studio_pack
@@ -309,6 +310,9 @@ class Handler(BaseHTTPRequestHandler):
             if RENDERS.busy() and path not in ("/api/render", "/api/projects/list"):
                 return response({"error":"Render queue active; cancel or wait for completion"},409)
             size = int(self.headers.get("Content-Length", "0"))
+            room = storage_quota.needed(path, size)
+            if room is not None and self.storage:
+                storage_quota.require(self.storage, room)
             self.connection.settimeout(60)
             if path == "/api/import":
                 if not 0 < size <= engine.MAX_BYTES or sum(1 for p in Path(self.storage).iterdir() if projects.ID.fullmatch(p.name) and p.is_dir()) >= (self.policy.max_projects if self.policy else projects.MAX_PROJECTS):
@@ -594,6 +598,8 @@ class Handler(BaseHTTPRequestHandler):
             return response({"error": "Not found"}, 404)
         except capabilities.CapabilityDenied:
             return response({"error":"Operation exceeds workspace capabilities"},403)
+        except storage_quota.StorageFull:
+            return response({"error":"Storage quota exceeded; delete projects, exports or library media"},507)
         except usage.QuotaExceeded:
             return response({"error":"Monthly render-attempt quota exceeded"},429)
         except (ValueError, KeyError, TypeError):
@@ -666,7 +672,7 @@ if __name__ == "__main__":
                 raise SystemExit(str(exc)) from exc
             try:
                 import sandbox
-                sandbox.limits(1);sandbox.network_isolated()
+                sandbox.limits(1);sandbox.network_isolated();storage_quota.config()
             except (ValueError,RuntimeError) as exc:
                 raise SystemExit(str(exc)) from exc
             if server.persistent:

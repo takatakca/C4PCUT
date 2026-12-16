@@ -55,9 +55,10 @@ def whitelist(args):
         result.append(item)
     return result
 
-def limits(timeout):
+def limits(timeout,max_file_bytes=None):
     """Limits installed in the child between fork and exec."""
     file_bytes=_megabytes("C4PCUT_RENDER_MAX_FILE_MB",4096,1,65536)*1024*1024
+    if max_file_bytes is not None:file_bytes=max(0,min(file_bytes,int(max_file_bytes)))
     memory=_megabytes("C4PCUT_RENDER_MEMORY_MB",0,256,262144)*1024*1024
     cpu=int(max(1,timeout)*(os.cpu_count() or 2))+30
     def install():
@@ -95,13 +96,13 @@ def status():
     except RuntimeError:isolated=False
     return {"protocols":"file,pipe","formats":FORMATS,"limits":True,"network_namespace":isolated,"network_mode":network_mode()}
 
-def wrap(args,timeout):
+def wrap(args,timeout,max_file_bytes=None):
     """Return (argv, Popen keyword arguments) for a confined media tool."""
     if not applies(args):return list(args),{}
     argv=whitelist(args)
     if network_isolated():argv=NETNS+argv
-    return argv,{"env":environment(),"stdin":subprocess.DEVNULL,"preexec_fn":limits(timeout)}
+    return argv,{"env":environment(),"stdin":subprocess.DEVNULL,"preexec_fn":limits(timeout,max_file_bytes)}
 
-def run(args,timeout,cwd=None,text=True):
-    argv,options=wrap(args,timeout)
+def run(args,timeout,cwd=None,text=True,max_file_bytes=None):
+    argv,options=wrap(args,timeout,max_file_bytes)
     return subprocess.run(argv,check=True,capture_output=True,text=text,timeout=timeout,cwd=cwd,**options)
