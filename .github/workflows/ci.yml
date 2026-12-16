@@ -54,8 +54,11 @@ jobs:
           done
           test "$ok" = 1
           # Only the edge publishes a port, and only on host loopback.
-          test -z "$(docker compose port c4pcut 8765 2>/dev/null)"
-          test "$(docker compose port c4pcut-edge 8765)" = "127.0.0.1:8765"
+          editor="$(docker compose ps -q c4pcut)"; edge="$(docker compose ps -q c4pcut-edge)"
+          docker inspect -f '{{json .HostConfig.PortBindings}}' "$editor" "$edge"
+          test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$editor")" = 0
+          test "$(docker inspect -f '{{(index (index .HostConfig.PortBindings "8765/tcp") 0).HostIp}}' "$edge")" = 127.0.0.1
+          set -x
           probe="import socket,sys;s=socket.create_connection((sys.argv[1],int(sys.argv[2])),4);s.close()"
           # Control: the edge can reach the outside, so the next check is meaningful on this runner.
           docker compose exec -T c4pcut-edge python -c "$probe" 1.1.1.1 443
