@@ -145,3 +145,5 @@ Video overlay tracks V1: up to four archived silent MP4s can be placed simultane
 ### Optional private encoder
 
 `compose.worker.yaml` moves timeline and Auto Clipper encoding into a separate container. The worker accepts a private Unix socket, receives no owner credentials or project mount and uses Docker network mode `none`. A missing configured worker fails the attempt and preserves the previous export. Import, analysis, media probes and clip selection still run in the API container. See [private deployment and isolated encoder checks](docs/DEPLOYMENT.md#optional-isolated-encoder).
+
+Storage quota and editor egress isolation: see `docs/DEPLOYMENT.md` ("Storage quota", "Optional egress isolation for the editor"). Uploads and renders answer HTTP 507 when a storage root is full; `compose.egress.yaml` removes all outbound network from the editor container.

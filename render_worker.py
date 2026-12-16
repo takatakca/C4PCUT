@@ -179,7 +179,7 @@ def exchange(conn, render, temp, cancel, progress):
         if tag == b"P" and value < 100:
             progress(value)
         elif tag == b"M":
-            channel.receive_file(temp, checked(value, output_limit()))
+            channel.receive_file(temp, checked(value, min(output_limit(), getattr(render, "max_output_bytes", None) or output_limit())))
             channel.check()
             actual = engine.probe(temp)
             expected = engine.EXPORT_FORMATS[render.state["preset"]]

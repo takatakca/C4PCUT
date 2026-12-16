@@ -13,17 +13,17 @@ MAX_DURATION = 600
 MAX_CLIPS = 60
 MAX_BYTES = 250 * 1024 * 1024
 
-def run(args, timeout=180, cwd=None):
-    return sandbox.run(args, timeout, cwd=cwd)
+def run(args, timeout=180, cwd=None, max_file_bytes=None):
+    return sandbox.run(args, timeout, cwd=cwd, max_file_bytes=max_file_bytes)
 
-def run_render(args, duration, cancel, progress, cwd=None, timeout=300):
+def run_render(args, duration, cancel, progress, cwd=None, timeout=300, max_file_bytes=None):
     """Poll FFmpeg machine-readable timestamps, with cancellation and a hard deadline."""
     if cancel is None:
-        return run(args, timeout, cwd=cwd)
+        return run(args, timeout, cwd=cwd, max_file_bytes=max_file_bytes)
     if cancel.is_set():
         raise Cancelled()
     args=args[:1]+["-progress","pipe:1","-nostats"]+args[1:]
-    command,confined=sandbox.wrap(args,timeout)
+    command,confined=sandbox.wrap(args,timeout,max_file_bytes)
     with tempfile.TemporaryDirectory(prefix="c4pcut-progress-") as folder, tempfile.TemporaryFile() as errors:
         path=Path(folder)/"progress.log"
         with path.open("wb") as events, path.open("rb") as reader, subprocess.Popen(command,stdout=events,stderr=errors,cwd=cwd,**confined) as process:
@@ -228,7 +228,7 @@ def validate_render_budget(preset, framing, duration, quality):
     if dims and max(dims)>=2560 and duration>120:
         raise ValueError("QHD export limited to 120 seconds")
 
-def render(source, output, clips, audio, subtitle_path=None, music_path=None, music_gain=.35, source_gain=1, burn_ass=None, preset="original", framing="fit", quality="standard", cancel=None, progress=None, title_ass=None, logo_path=None, logo_position="top_right", logo_size=20, logo_opacity=1, logo_start=0, logo_end=None, pip_path=None, pip_settings=None, transition=None, audio_tracks=None, video_tracks=None):
+def render(source, output, clips, audio, subtitle_path=None, music_path=None, music_gain=.35, source_gain=1, burn_ass=None, preset="original", framing="fit", quality="standard", cancel=None, progress=None, title_ass=None, logo_path=None, logo_position="top_right", logo_size=20, logo_opacity=1, logo_start=0, logo_end=None, pip_path=None, pip_settings=None, transition=None, audio_tracks=None, video_tracks=None, max_output_bytes=None):
     total=sum(c["end"]-c["start"] for c in clips)
     validate_render_budget(preset,framing,total,quality)
     progress=progress or (lambda value: None)
@@ -424,9 +424,9 @@ def render(source, output, clips, audio, subtitle_path=None, music_path=None, mu
         with tempfile.TemporaryDirectory(prefix="c4pcut-ass-") as working:
             if burn_ass is not None:(Path(working)/"captions.ass").write_text(burn_ass, encoding="utf-8")
             if title_ass is not None:(Path(working)/"titles.ass").write_text(title_ass, encoding="utf-8")
-            run_render(args,total,cancel,progress,cwd=working,timeout=600 if preset.endswith(("4k","qhd")) else 300)
+            run_render(args,total,cancel,progress,cwd=working,timeout=600 if preset.endswith(("4k","qhd")) else 300,max_file_bytes=max_output_bytes)
     else:
-        run_render(args,total,cancel,progress,timeout=600 if preset.endswith(("4k","qhd")) else 300)
+        run_render(args,total,cancel,progress,timeout=600 if preset.endswith(("4k","qhd")) else 300,max_file_bytes=max_output_bytes)
     return Path(output)
 
 def build_visuals(source, folder, clips, metadata):

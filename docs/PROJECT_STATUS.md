@@ -234,3 +234,7 @@ Le dossier de la nº 44 distingue les images de CI des images à construire sur 
 ## 15 décembre 2026 — sauvegarde et minutage
 
 La branche de la PR nº 45 refuse avant écriture les sous-titres vides et les titres trop courts après limitation à la fin de la vidéo. Le découpage conserve les sous-titres de 1 ms aux bornes testées. La PR nº 46 couvre séparément le redémarrage de l’API en CI. La certification [nº 47](https://github.com/takatakca/C4PCUT/issues/47) reste ouverte. Il manque la référence de l’instance privée et la voie d’accès autorisée pour vérifier le service en fonctionnement.
+
+## 16 décembre 2026 — quotas disque et sortie réseau de l'éditeur
+
+Branche `feat/api-egress-and-disk-quotas` basée sur main 90a17277. Quota disque par racine de stockage (`storage_quota.py`) : refus HTTP 507 des imports, téléversements, archivages et rendus qui ne tiennent pas, suppressions toujours possibles, plafond de taille sur le fichier rendu. Sortie réseau de l'éditeur : `compose.egress.yaml` et `edge_proxy.py` (réseau Docker interne, relais sur le port local). Vérifié localement : 144 tests Python, 23 tests Node, parcours Chromium. Le comportement Docker de l'overlay n'est vérifié que par la CI, pas sur le VPS ni sous Coolify. Les valeurs de quota pour le vrai volume restent une décision du propriétaire. Aucune fusion ni mise en service. — Taktak
