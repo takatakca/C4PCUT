@@ -11,6 +11,14 @@ class FormatTests(unittest.TestCase):
         for p,m in [("arbitrary","fit"),("vertical","bad"),([], "fit")]:
             with self.assertRaises(ValueError):
                 engine.validate_format(p,m)
+    def test_high_resolution_duration_limits(self):
+        for preset, limit in (("landscape_qhd", 120), ("vertical_qhd", 120),
+                              ("landscape_4k", 60), ("vertical_4k", 60)):
+            with self.subTest(preset=preset):
+                engine.validate_render_budget(preset, "fit", limit, "standard")
+                with self.assertRaises(ValueError):
+                    engine.validate_render_budget(preset, "fit", limit + 0.01, "standard")
+
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"FFmpeg required")
     def test_fit_and_crop(self):
         with tempfile.TemporaryDirectory() as d:
